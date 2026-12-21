@@ -25,7 +25,6 @@ public sealed class AppSettings
     public string LimitUnit { get; set; } = "clicks";
 
     public string HotkeyStartKey { get; set; } = "F6";
-    public string HotkeyStopKey { get; set; } = "F7";
 
     public string ClickLocationMode { get; set; } = "Cursor"; // "Cursor" or "Fixed"
     public int FixedX { get; set; }
@@ -43,8 +42,6 @@ public sealed class AppSettings
     public string MacroRepeat { get; set; } = "1x";
     public bool MacroRecordMouseMove { get; set; } = true;
     public bool MacroPauseOnMouseMove { get; set; } = true;
-    public string HotkeyRecordKey { get; set; } = "F8";
-    public string HotkeyPlayKey { get; set; } = "F9";
     public string? LastMacroPath { get; set; }
 
     // Screen conditions (energy / health bars)

@@ -50,6 +50,8 @@ internal static class NativeMethods
     public const int  WM_MOUSEWHEEL           = 0x020A;
 
     public const int  DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    public const int DWMWA_CAPTION_COLOR = 35;
+    public const int DWMWA_TEXT_COLOR = 36;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT

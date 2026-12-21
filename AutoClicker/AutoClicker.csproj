@@ -14,4 +14,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <None Update="app.ico" TargetPath="Reflex-crosshair.ico" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="app.ico" LogicalName="Reflex.ico" />
+  </ItemGroup>
 </Project>

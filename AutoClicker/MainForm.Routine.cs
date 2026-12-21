@@ -13,49 +13,40 @@ public partial class MainForm
     private Panel _routineContainerPanel = null!;
     private ListBox _routineList = null!;
     private NumericUpDown _routineRepeatNumeric = null!;
-    private Button _routineStartButton = null!;
-    private Button _routineStopButton = null!;
     private RadioButton _tabRoutineRadio = null!;
     private readonly List<RoutineStep> _routineSteps = new();
     private readonly RoutineRunner _routineRunner = new();
 
-    private void AddRoutinePanel(int pad, int innerPad, int cardWidth, int contentStartY)
+    private void AddRoutinePanel(int pad, int innerPad, int cardWidth)
     {
         int ry = 0;
-        _routineContainerPanel = new Panel
-        {
-            Location  = new Point(0, contentStartY),
-            Size      = new Size(cardWidth + pad * 2, 400),
-            BackColor = Color.Transparent,
-            Visible   = false,
-        };
+        _routineContainerPanel = CreatePage();
 
         // --- Steps card ---
-        var stepsCard = Theme.CreateCard(pad, ry, cardWidth, 226, Theme.AccentOrange);
-        stepsCard.Controls.Add(Theme.CreateTagLabel("ROUTINE STEPS", innerPad, 10, Theme.AccentOrange));
+        var stepsCard = Theme.CreateCard(pad, ry, cardWidth, 168);
+        stepsCard.Controls.Add(Theme.CreateTagLabel("ROUTINE STEPS", innerPad, 6, Theme.AccentOrange));
 
         _routineList = new ListBox
         {
             Location      = new Point(innerPad, 30),
-            Size          = new Size(cardWidth - innerPad * 2, 152),
+            Size          = new Size(cardWidth - innerPad * 2, 92),
             BackColor     = Theme.BgCard,
             ForeColor     = Theme.TextPrimary,
-            BorderStyle   = BorderStyle.FixedSingle,
-            Font          = new Font("Segoe UI", 8.75f),
+            BorderStyle   = BorderStyle.None,
+            Font          = Theme.BodyFont,
             DrawMode      = DrawMode.OwnerDrawFixed,
-            ItemHeight    = 22,
+            ItemHeight    = 23,
             IntegralHeight = false,
         };
         _routineList.HandleCreated += (_, _) => NativeMethods.SetWindowTheme(_routineList.Handle, "DarkMode_Explorer", null);
         _routineList.DrawItem += DrawRoutineItem;
         _routineList.DoubleClick += (_, _) => EditRoutineStep();
 
-        var addBtn  = Theme.CreateButton("＋ ADD",  innerPad,       190, 70, Theme.AccentGreen, height: 28, isOutline: true);
-        var editBtn = Theme.CreateButton("✎ EDIT",  innerPad + 76,  190, 70, Theme.AccentBlue,  height: 28, isOutline: true);
-        var upBtn   = Theme.CreateButton("▲",       innerPad + 152, 190, 40, Theme.BgCard, height: 28, isOutline: true);
-        var downBtn = Theme.CreateButton("▼",       innerPad + 198, 190, 40, Theme.BgCard, height: 28, isOutline: true);
-        var delBtn  = Theme.CreateButton("✕",       innerPad + 244, 190, 40, Theme.Danger, height: 28, isOutline: true);
-        foreach (var b in new[] { addBtn, editBtn, upBtn, downBtn, delBtn }) b.Font = new Font("Segoe UI Semibold", 8f);
+        var addBtn  = Theme.CreateButton("+ Add",  innerPad,       130, 70, Theme.AccentGreen, height: 28, isOutline: true);
+        var editBtn = Theme.CreateButton("Edit",  innerPad + 76,  130, 70, Theme.AccentBlue,  height: 28, isOutline: true);
+        var upBtn   = Theme.CreateButton("▲",       innerPad + 152, 130, 40, Theme.BgCard, height: 28, isOutline: true);
+        var downBtn = Theme.CreateButton("▼",       innerPad + 198, 130, 40, Theme.BgCard, height: 28, isOutline: true);
+        var delBtn  = Theme.CreateButton("Delete",  innerPad + 244, 130, 60, Theme.SignalRed, height: 28, isOutline: true);
 
         addBtn.Click  += (_, _) => AddRoutineStep();
         editBtn.Click += (_, _) => EditRoutineStep();
@@ -66,55 +57,30 @@ public partial class MainForm
         stepsCard.Controls.Add(_routineList);
         foreach (var b in new Control[] { addBtn, editBtn, upBtn, downBtn, delBtn }) stepsCard.Controls.Add(b);
         _routineContainerPanel.Controls.Add(stepsCard);
-        ry += stepsCard.Height + 10;
+        ry = stepsCard.Bottom + 8;
 
         // --- Bars card ---
         AddScreenConditionsCard(_routineContainerPanel, pad, innerPad, cardWidth, ref ry);
 
         // --- Run card ---
-        var runCard = Theme.CreateCard(pad, ry, cardWidth, 188, Theme.AccentGreen);
-        runCard.Controls.Add(Theme.CreateTagLabel("RUN", innerPad, 10, Theme.AccentGreen));
-
-        runCard.Controls.Add(new Label
-        {
-            Text = "Repeat routine", Location = new Point(innerPad, 36), AutoSize = true,
-            ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f),
-        });
-        _routineRepeatNumeric = Theme.CreateNumeric(innerPad + 90, 32, 64, 0, 0, 100000, 1);
+        var runCard = Theme.CreateCard(pad, ry, cardWidth, 76);
+        runCard.Controls.Add(Theme.CreateTagLabel("Repeat", innerPad, 12, Theme.TextPrimary));
+        _routineRepeatNumeric = Theme.CreateNumeric(88, 8, 84, 0, 0, 100000, 1);
         runCard.Controls.Add(_routineRepeatNumeric);
         runCard.Controls.Add(new Label
         {
-            Text = "times (0 = forever)", Location = new Point(innerPad + 160, 36), AutoSize = true,
-            ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f),
+            Text = "times (0 = forever)", Location = new Point(innerPad + 168, 13), AutoSize = true,
+            ForeColor = Theme.TextMuted, Font = Theme.BodyFont,
         });
 
-        _routineStartButton = Theme.CreateButton("▶  START ROUTINE", innerPad, 64, 148, Theme.AccentGreen, height: 34, isOutline: true);
-        _routineStopButton  = Theme.CreateButton("■  STOP", innerPad + 156, 64, 148, Theme.Danger, height: 34);
-        _routineStopButton.Enabled = false;
-        _routineStartButton.Click += (_, _) => StartRoutine();
-        _routineStopButton.Click  += (_, _) => StopRoutine();
-        runCard.Controls.Add(_routineStartButton);
-        runCard.Controls.Add(_routineStopButton);
-
-        var openBtn = Theme.CreateButton("📂  OPEN ROUTINE...", innerPad, 106, 148, Theme.BgCard, height: 30, isOutline: true);
-        var saveBtn = Theme.CreateButton("💾  SAVE ROUTINE...", innerPad + 156, 106, 148, Theme.BgCard, height: 30, isOutline: true);
-        openBtn.Font = new Font("Segoe UI Semibold", 8.25f);
-        saveBtn.Font = new Font("Segoe UI Semibold", 8.25f);
+        var openBtn = Theme.CreateButton("Open routine…", innerPad, 42, 148, Theme.BgCard, height: 26, isOutline: true);
+        var saveBtn = Theme.CreateButton("Save routine…", innerPad + 156, 42, 148, Theme.BgCard, height: 26, isOutline: true);
         openBtn.Click += (_, _) => LoadRoutineFromFile();
         saveBtn.Click += (_, _) => SaveRoutineToFile();
         runCard.Controls.Add(openBtn);
         runCard.Controls.Add(saveBtn);
 
-        runCard.Controls.Add(new Label
-        {
-            Text = "Set each bar's region and color above, then use them in steps.\nThe Play hotkey starts / stops the routine.",
-            Location = new Point(innerPad, 144), Size = new Size(cardWidth - innerPad * 2, 34),
-            ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.75f), UseMnemonic = false,
-        });
         _routineContainerPanel.Controls.Add(runCard);
-        ry += runCard.Height + 6;
-
-        _routineContainerPanel.Height = ry;
         Controls.Add(_routineContainerPanel);
 
         _routineRunner.StepChanged += OnRoutineStepChanged;
@@ -137,10 +103,9 @@ public partial class MainForm
         var textColor = active ? Theme.AccentGreen : (selected ? Theme.TextPrimary : Theme.TextTertiary);
         using var numBrush  = new SolidBrush(numColor);
         using var textBrush = new SolidBrush(textColor);
-        using var numFont   = new Font("Segoe UI Semibold", 8f);
-        var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+        using var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
 
-        e.Graphics.DrawString($"{e.Index + 1}", numFont, numBrush, new Rectangle(e.Bounds.X + 4, e.Bounds.Y, 22, e.Bounds.Height), sf);
+        e.Graphics.DrawString($"{e.Index + 1}", Theme.ButtonFont, numBrush, new Rectangle(e.Bounds.X + 4, e.Bounds.Y, 22, e.Bounds.Height), sf);
         e.Graphics.DrawString(_routineSteps[e.Index].Describe(), e.Font ?? Font, textBrush,
             new Rectangle(e.Bounds.X + 28, e.Bounds.Y, e.Bounds.Width - 32, e.Bounds.Height), sf);
     }
@@ -209,34 +174,26 @@ public partial class MainForm
         }
     }
 
-    private void ToggleRoutine()
-    {
-        if (_routineRunner.IsRunning) StopRoutine(); else StartRoutine();
-    }
-
     private void StartRoutine()
     {
         if (_routineRunner.IsRunning) return;
         if (_routineSteps.Count == 0)
         {
-            _statusLabel.Text = "ADD AT LEAST ONE ROUTINE STEP";
-            _statusLabel.ForeColor = Theme.AccentOrange;
+            _statusLabel.SetStatus(StatusKind.Warning, "Add at least one routine step");
             return;
         }
 
         StopAll();
-        _routineStartButton.Enabled = false;
-        _routineStopButton.Enabled  = true;
         SetRoutineRunningStatus();
 
         var bars = _conditionRows.Select(r => r.Condition.Clone()).ToList();
         _routineRunner.Start(_routineSteps, bars, (int)_screenToleranceNumeric.Value, (int)_routineRepeatNumeric.Value, LoadRoutineMacro);
+        RefreshToggle();
     }
 
     private void SetRoutineRunningStatus()
     {
-        _statusLabel.Text = "ROUTINE RUNNING...";
-        _statusLabel.ForeColor = Theme.AccentGreen;
+        _statusLabel.SetStatus(StatusKind.Running, "Routine running…");
     }
 
     private void StopRoutine()
@@ -255,8 +212,7 @@ public partial class MainForm
                 if (!_routineRunner.IsRunning) return;
                 _routineActiveIndex = index;
                 _routineList.Invalidate();
-                _statusLabel.Text = $"STEP {index + 1}/{total} · {description.ToUpperInvariant()}";
-                _statusLabel.ForeColor = Theme.AccentGreen;
+                _statusLabel.SetStatus(StatusKind.Running, $"Step {index + 1}/{total} · {description}");
             }));
         }
         catch
@@ -274,23 +230,19 @@ public partial class MainForm
             {
                 _routineActiveIndex = -1;
                 _routineList.Invalidate();
-                _routineStartButton.Enabled = true;
-                _routineStopButton.Enabled  = false;
 
+                RefreshToggle();
                 if (error != null)
                 {
-                    _statusLabel.Text = $"ROUTINE STOPPED · {error.ToUpperInvariant()}";
-                    _statusLabel.ForeColor = Theme.AccentOrange;
+                    _statusLabel.SetStatus(StatusKind.Warning, $"Routine stopped · {error}");
                 }
                 else if (completed)
                 {
-                    _statusLabel.Text = "ROUTINE FINISHED";
-                    _statusLabel.ForeColor = Theme.AccentBlue;
+                    _statusLabel.SetStatus(StatusKind.Success, "Routine finished");
                 }
                 else
                 {
-                    _statusLabel.Text = "ROUTINE STOPPED";
-                    _statusLabel.ForeColor = Theme.TextMuted;
+                    _statusLabel.SetStatus(StatusKind.Idle, "Routine stopped");
                 }
             }));
         }
@@ -334,8 +286,7 @@ public partial class MainForm
                 Bars = _conditionRows.Select(r => r.Condition.Clone()).ToList(),
             };
             File.WriteAllText(sfd.FileName, JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }));
-            _statusLabel.Text = "ROUTINE SAVED";
-            _statusLabel.ForeColor = Theme.AccentBlue;
+            _statusLabel.SetStatus(StatusKind.Success, "Routine saved");
         }
         catch (Exception ex)
         {
@@ -373,8 +324,7 @@ public partial class MainForm
             }
 
             RefreshRoutineList(0);
-            _statusLabel.Text = $"LOADED ROUTINE ({_routineSteps.Count} STEPS)";
-            _statusLabel.ForeColor = Theme.AccentBlue;
+            _statusLabel.SetStatus(StatusKind.Success, $"Loaded routine ({_routineSteps.Count} steps)");
         }
         catch (Exception ex)
         {

@@ -7,34 +7,62 @@ namespace AutoClicker;
 
 public static class Theme
 {
-    // --- 1. Base / Surface Colors (near-black scale from design.md) ---
-    public static readonly Color BgDeep       = Color.FromArgb(0, 0, 0);       // #000000 Header, chrome
-    public static readonly Color BgBase       = Color.FromArgb(5, 5, 5);       // #050505 App window background
-    public static readonly Color BgPanel      = Color.FromArgb(13, 13, 13);    // #0D0D0D Cards / panels
-    public static readonly Color BgCard       = Color.FromArgb(20, 20, 20);    // #141414 Item / input / control fill
-    public static readonly Color BgTrack      = Color.FromArgb(28, 28, 28);    // #1C1C1C Tracks, inactive fills
-    public static readonly Color BgHover      = Color.FromArgb(30, 30, 30);    // #1E1E1E Hover background
+    // Share the bundled icon across windows and the tray without consulting the shell cache.
+    internal static Icon AppIcon { get; } = LoadIcon();
+
+    private static Icon LoadIcon()
+    {
+        using var stream = typeof(Theme).Assembly.GetManifestResourceStream("Reflex.ico")
+            ?? throw new InvalidOperationException("Missing embedded Reflex icon.");
+        return new Icon(stream, 32, 32);
+    }
+
+    internal static void ApplyTitleBar(IntPtr handle)
+    {
+        if (SystemInformation.HighContrast) return;
+
+        int enabled = 1;
+        NativeMethods.DwmSetWindowAttribute(handle, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref enabled, sizeof(int));
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
+
+        int caption = ColorTranslator.ToWin32(BgBase);
+        int text = ColorTranslator.ToWin32(TextPrimary);
+        NativeMethods.DwmSetWindowAttribute(handle, NativeMethods.DWMWA_CAPTION_COLOR, ref caption, sizeof(int));
+        NativeMethods.DwmSetWindowAttribute(handle, NativeMethods.DWMWA_TEXT_COLOR, ref text, sizeof(int));
+    }
+
+    // --- 1. Base / Surface Colors (slate) ---
+    public static readonly Color BgDeep          = Color.FromArgb(16, 16, 21);
+    public static readonly Color BgBase          = Color.FromArgb(16, 16, 18);
+    public static readonly Color BgPanel         = Color.FromArgb(26, 26, 30);
+    public static readonly Color BgCard          = Color.FromArgb(38, 38, 45);
+    public static readonly Color BgTrack         = Color.FromArgb(48, 48, 56);
+    public static readonly Color BgHover         = Color.FromArgb(51, 51, 61);
 
     // --- 2. Borders ---
-    public static readonly Color BorderColor  = Color.FromArgb(30, 30, 30);    // #1E1E1E Default 1px borders
-    public static readonly Color BorderHover  = Color.FromArgb(68, 68, 68);    // #444444 Hover border
-    public static readonly Color BorderOutline= Color.FromArgb(42, 42, 42);    // #2A2A2A Default outline buttons
+    public static readonly Color BorderColor     = Color.FromArgb(43, 43, 49);
+    public static readonly Color BorderHover     = Color.FromArgb(119, 114, 136);
+    public static readonly Color BorderOutline   = Color.FromArgb(65, 65, 76);
 
     // --- 3. Text Colors ---
-    public static readonly Color TextPrimary  = Color.FromArgb(255, 255, 255); // #FFFFFF Primary text / headlines
-    public static readonly Color TextMuted    = Color.FromArgb(102, 102, 102); // #666666 Secondary labels
-    public static readonly Color TextTertiary = Color.FromArgb(136, 136, 136); // #888888 Tertiary text / outlines
-    public static readonly Color TextDim      = Color.FromArgb(46, 46, 46);   // #2E2E2E Disabled / placeholders
+    public static readonly Color TextPrimary     = Color.FromArgb(246, 245, 250);
+    public static readonly Color TextMuted       = Color.FromArgb(182, 181, 194);
+    public static readonly Color TextTertiary    = Color.FromArgb(208, 207, 221);
+    public static readonly Color TextDim         = Color.FromArgb(131, 129, 143);
+
+    public static readonly Font BodyFont = new("Segoe UI", 9.25f);
+    public static readonly Font ButtonFont = new("Segoe UI Semibold", 9.25f);
+    public static readonly Font HeadingFont = new("Segoe UI Semibold", 10f);
 
     // --- 4. Accent / Semantic Colors ---
-    public static readonly Color AccentGreen  = Color.FromArgb(74, 222, 128); // #4ADE80 Active / On / Start
-    public static readonly Color AccentBlue   = Color.FromArgb(96, 165, 250); // #60A5FA Auto Clicker identity
-    public static readonly Color AccentOrange = Color.FromArgb(251, 146, 60); // #FB923C Macro / TinyTask identity
-    public static readonly Color AccentPurple = Color.FromArgb(192, 132, 252);// #C084FC Coordinates / Hotkeys
-    public static readonly Color AccentYellow = Color.FromArgb(250, 204, 21); // #FACC15 Safety & Limits
-    public static readonly Color Danger       = Color.FromArgb(192, 57, 43);   // #C0392B Red base (Destructive / Mute)
-    public static readonly Color DangerHover  = Color.FromArgb(231, 76, 60);   // #E74C3C Red hover
-    public static readonly Color DangerPress  = Color.FromArgb(169, 50, 38);   // #A93226 Red pressed
+    public static readonly Color AccentGreen     = Color.FromArgb(74, 222, 128);
+    public static readonly Color AccentBlue      = Color.FromArgb(123, 230, 163);
+    public static readonly Color AccentOrange    = Color.FromArgb(255, 186, 121);
+    public static readonly Color AccentYellow    = Color.FromArgb(247, 213, 119);
+    public static readonly Color SignalRed       = Color.FromArgb(255, 124, 136);
+    public static readonly Color Danger          = Color.FromArgb(195, 66, 84);
+    public static readonly Color DangerHover     = Color.FromArgb(218, 83, 99);
+    public static readonly Color DangerPress     = Color.FromArgb(165, 54, 71);
 
     // --- Backward-Compatible Aliases ---
     public static Color Background => BgBase;
@@ -59,17 +87,17 @@ public static class Theme
 
     public static Label CreateTagLabel(string text, int x, int y, Color accent) => new()
     {
-        Text        = text.ToUpperInvariant(),
+        Text        = char.ToUpperInvariant(text[0]) + text[1..].ToLowerInvariant(),
         Location    = new Point(x, y),
         AutoSize    = true,
-        ForeColor   = accent,
-        Font        = new Font("Segoe UI", 7.75f, FontStyle.Bold),
+        ForeColor   = TextPrimary,
+        Font        = HeadingFont,
         UseMnemonic = false,
     };
 
-    public static RadioButton CreateSegment(string text, int x, int y, int width, bool isChecked, Color? checkedAccent = null)
+    public static SegmentRadioButton CreateSegment(string text, int x, int y, int width, bool isChecked, Color? checkedAccent = null)
     {
-        var accent = checkedAccent ?? AccentBlue;
+        var accent = checkedAccent ?? AccentGreen;
         var radio = new SegmentRadioButton
         {
             Text                  = text,
@@ -82,7 +110,7 @@ public static class Theme
             ForeColor             = isChecked ? TextPrimary : TextMuted,
             Checked               = isChecked,
             Cursor                = Cursors.Hand,
-            Font                  = new Font("Segoe UI Semibold", 8.75f),
+            Font                  = ButtonFont,
             UseMnemonic           = false,
             AccentColor           = accent,
         };
@@ -114,31 +142,7 @@ public static class Theme
             DrawMode      = DrawMode.OwnerDrawFixed,
             ItemHeight    = 22,
             Cursor        = Cursors.Hand,
-            Font          = new Font("Segoe UI", 8.75f),
-        };
-        combo.DrawItem += (_, e) =>
-        {
-            if (e.Index < 0) return;
-            bool selected = (e.State & DrawItemState.Selected) != 0;
-            using var back = new SolidBrush(selected ? BgHover : BgCard);
-            using var fore = new SolidBrush(selected ? TextPrimary : TextTertiary);
-            e.Graphics.FillRectangle(back, e.Bounds);
-
-            if (selected)
-            {
-                using var borderPen = new Pen(BorderHover, 1);
-                e.Graphics.DrawRectangle(borderPen, e.Bounds.X, e.Bounds.Y, e.Bounds.Width - 1, e.Bounds.Height - 1);
-            }
-
-            string itemText = combo.Items[e.Index]?.ToString() ?? string.Empty;
-            using var sf = new StringFormat
-            {
-                Alignment     = StringAlignment.Near,
-                LineAlignment = StringAlignment.Center,
-                FormatFlags   = StringFormatFlags.NoWrap
-            };
-            var textRect = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
-            e.Graphics.DrawString(itemText, combo.Font, fore, textRect, sf);
+            Font          = BodyFont,
         };
         return combo;
     }
@@ -148,15 +152,14 @@ public static class Theme
         decimal min = 10, decimal max = 60000, decimal increment = 10) => new DarkNumericUpDown()
     {
         Location    = new Point(x, y),
-        Size        = new Size(width, 26),
+        Size        = new Size(width, 28),
         Minimum     = min,
         Maximum     = max,
         Value       = value,
         Increment   = increment,
         BackColor   = BgCard,
         ForeColor   = TextPrimary,
-        BorderStyle = BorderStyle.None,
-        Font        = new Font("Segoe UI", 8.75f),
+        Font        = BodyFont,
     };
 
     public static CheckBox CreateCheckBox(string text, int x, int y, bool isChecked = false)
@@ -170,7 +173,7 @@ public static class Theme
             ForeColor = TextPrimary,
             Checked   = isChecked,
             Cursor    = Cursors.Hand,
-            Font      = new Font("Segoe UI", 8.75f),
+            Font      = BodyFont,
         };
         cb.FlatAppearance.BorderSize         = 1;
         cb.FlatAppearance.BorderColor        = BorderOutline;
@@ -194,7 +197,7 @@ public static class Theme
             FlatStyle             = FlatStyle.Flat,
             BackColor             = initialBack,
             ForeColor             = initialFore,
-            Font                  = new Font("Segoe UI Semibold", 9.5f),
+            Font                  = height >= 34 ? HeadingFont : ButtonFont,
             Cursor                = Cursors.Hand,
             UseVisualStyleBackColor = false,
             UseMnemonic           = false,
@@ -255,141 +258,115 @@ public static class Theme
 }
 
 /// <summary>
-/// A sleek, flat card panel conforming to design.md with a 1px BorderColor border
-/// and an optional 2px top accent stripe.
+/// A rounded settings group.
 /// </summary>
 public sealed class CardPanel : Panel
 {
-    public Color? AccentStripeColor { get; set; }
-
     public CardPanel(Color? accentStripe = null)
     {
-        AccentStripeColor = accentStripe;
-        BackColor         = Theme.BgPanel;
-        DoubleBuffered    = true;
+        BackColor = Theme.BgPanel;
+        DoubleBuffered = true;
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
         var g = e.Graphics;
-
-        // 1px BorderColor around card
-        using (var borderPen = new Pen(Theme.BorderColor, 1))
-        {
-            g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
-        }
-
-        // 2px top accent stripe
-        if (AccentStripeColor.HasValue)
-        {
-            using var stripeBrush = new SolidBrush(AccentStripeColor.Value);
-            g.FillRectangle(stripeBrush, 1, 1, Width - 2, 2);
-        }
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Theme.BgBase);
+        using var path = new GraphicsPath();
+        const int d = 24;
+        int right = Width - d - 1, bottom = Height - d - 1;
+        path.AddArc(0, 0, d, d, 180, 90);
+        path.AddArc(right, 0, d, d, 270, 90);
+        path.AddArc(right, bottom, d, d, 0, 90);
+        path.AddArc(0, bottom, d, d, 90, 90);
+        path.CloseFigure();
+        using var fill = new SolidBrush(BackColor);
+        using var edge = new Pen(Theme.BorderColor);
+        g.FillPath(fill, path);
+        g.DrawPath(edge, path);
     }
 }
 
-/// <summary>
-/// A status badge chip complying with design.md Section 5:
-/// Small rounded/flat 4px bordered chip containing a 5x5px colored dot + uppercase 10px SemiBold label.
-/// </summary>
+internal enum StatusKind { Idle, Running, Recording, Paused, Waiting, Success, Warning }
+
+/// <summary>Full-width status with a state indicator and room for two lines.</summary>
 public sealed class StatusBadgeLabel : Label
 {
     public StatusBadgeLabel()
     {
-        AutoSize       = false;
-        TextAlign      = ContentAlignment.MiddleLeft;
-        Font           = new Font("Segoe UI Semibold", 9.5f);
-        UseMnemonic    = false;
+        AutoSize = false;
+        Font = new Font("Segoe UI Semibold", 10.5f);
+        UseMnemonic = false;
         DoubleBuffered = true;
+        AccessibleRole = AccessibleRole.StatusBar;
+    }
+
+    private StatusKind _kind;
+
+    internal void SetStatus(StatusKind kind, string message)
+    {
+        if (_kind == kind && Text == message) return;
+        _kind = kind;
+        Text = message;
+        Invalidate();
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        var (accent, background) = _kind switch
+        {
+            StatusKind.Running => (Theme.AccentGreen, Color.FromArgb(21, 51, 36)),
+            StatusKind.Recording => (Theme.SignalRed, Color.FromArgb(59, 27, 36)),
+            StatusKind.Paused or StatusKind.Warning => (Theme.AccentOrange, Color.FromArgb(57, 41, 24)),
+            StatusKind.Waiting => (Color.FromArgb(143, 193, 255), Color.FromArgb(26, 40, 61)),
+            StatusKind.Success => (Theme.AccentGreen, Theme.BgCard),
+            _ => (Theme.TextMuted, Theme.BgCard),
+        };
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var shape = DarkDraw.RoundRect(new Rectangle(0, 0, Width - 1, Height - 1), 8);
+        using var surface = new SolidBrush(background);
+        g.FillPath(surface, shape);
+        DrawIndicator(g, accent, 21, Height / 2);
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(40, 0, Width - 50, Height),
+            Theme.TextPrimary, TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak |
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+    }
 
-        string rawText = Text ?? string.Empty;
-        if (rawText.StartsWith("● ") || rawText.StartsWith("• "))
-            rawText = rawText.Substring(2).Trim();
-        else if (rawText.StartsWith("●") || rawText.StartsWith("•"))
-            rawText = rawText.Substring(1).Trim();
-
-        string upperText = rawText.ToUpperInvariant();
-
-        Color dotColor;
-        Color bgColor;
-        Color borderColor;
-        Color textColor;
-
-        if (ForeColor == Theme.AccentGreen || ForeColor == Theme.Success)
+    private void DrawIndicator(Graphics g, Color color, int x, int y)
+    {
+        using var fill = new SolidBrush(color);
+        using var stroke = new Pen(color, 2) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        switch (_kind)
         {
-            dotColor    = Theme.AccentGreen;
-            bgColor     = Color.FromArgb(13, 31, 13);    // #0D1F0D
-            borderColor = Color.FromArgb(26, 61, 26);    // #1A3D1A
-            textColor   = Theme.AccentGreen;
-        }
-        else if (ForeColor == Theme.Danger || ForeColor == Color.FromArgb(220, 70, 85))
-        {
-            dotColor    = Theme.Danger;
-            bgColor     = Color.FromArgb(31, 13, 13);    // #1F0D0D
-            borderColor = Color.FromArgb(61, 26, 26);    // #3D1A1A
-            textColor   = Color.FromArgb(248, 113, 113); // #F87171
-        }
-        else if (ForeColor == Theme.AccentOrange || ForeColor == Theme.Warning)
-        {
-            dotColor    = Theme.AccentOrange;
-            bgColor     = Color.FromArgb(31, 21, 10);    // #1F150A
-            borderColor = Color.FromArgb(61, 40, 16);    // #3D2810
-            textColor   = Theme.AccentOrange;
-        }
-        else if (ForeColor == Theme.AccentBlue || ForeColor == Theme.Accent)
-        {
-            dotColor    = Theme.AccentBlue;
-            bgColor     = Color.FromArgb(13, 21, 32);    // #0D1520
-            borderColor = Color.FromArgb(22, 40, 64);    // #162840
-            textColor   = Theme.AccentBlue;
-        }
-        else
-        {
-            dotColor    = Theme.TextMuted;
-            bgColor     = Theme.BgPanel;
-            borderColor = Theme.BorderColor;
-            textColor   = Theme.TextMuted;
-        }
-
-        // Draw pill background
-        using (var bgBrush = new SolidBrush(bgColor))
-        {
-            g.FillRectangle(bgBrush, 0, 0, Width - 1, Height - 1);
-        }
-        using (var borderPen = new Pen(borderColor, 1))
-        {
-            g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
-        }
-
-        // Draw status dot (6x6 px circle)
-        const int dotSize = 6;
-        const int dotX = 10;
-        int dotY = (Height - dotSize) / 2;
-        using (var dotBrush = new SolidBrush(dotColor))
-        {
-            g.FillEllipse(dotBrush, dotX, dotY, dotSize, dotSize);
-        }
-
-        // Draw uppercase label
-        int textX = dotX + dotSize + 8;
-        using (var textBrush = new SolidBrush(textColor))
-        {
-            var textRect = new Rectangle(textX, 0, Width - textX - 6, Height);
-            var sf = new StringFormat
-            {
-                Alignment     = StringAlignment.Near,
-                LineAlignment = StringAlignment.Center,
-                Trimming      = StringTrimming.EllipsisCharacter,
-                FormatFlags   = StringFormatFlags.NoWrap
-            };
-            g.DrawString(upperText, Font, textBrush, textRect, sf);
+            case StatusKind.Running:
+                g.FillPolygon(fill, new[] { new Point(x - 5, y - 8), new Point(x + 8, y), new Point(x - 5, y + 8) });
+                break;
+            case StatusKind.Recording:
+                g.DrawEllipse(stroke, x - 8, y - 8, 16, 16);
+                g.FillEllipse(fill, x - 4, y - 4, 8, 8);
+                break;
+            case StatusKind.Paused:
+                g.FillRectangle(fill, x - 6, y - 7, 4, 14);
+                g.FillRectangle(fill, x + 2, y - 7, 4, 14);
+                break;
+            case StatusKind.Waiting:
+                g.DrawEllipse(stroke, x - 8, y - 8, 16, 16);
+                g.DrawLines(stroke, new[] { new Point(x, y - 5), new Point(x, y), new Point(x + 4, y + 2) });
+                break;
+            case StatusKind.Warning:
+                g.DrawEllipse(stroke, x - 8, y - 8, 16, 16);
+                g.DrawLine(stroke, x, y - 4, x, y);
+                g.FillEllipse(fill, x - 1, y + 3, 2, 2);
+                break;
+            case StatusKind.Success:
+                g.DrawLines(stroke, new[] { new Point(x - 6, y), new Point(x - 2, y + 4), new Point(x + 7, y - 5) });
+                break;
+            default:
+                g.FillEllipse(fill, x - 4, y - 4, 8, 8);
+                break;
         }
     }
 }

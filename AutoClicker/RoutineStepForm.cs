@@ -20,7 +20,7 @@ public sealed class RoutineStepForm : Form
         "Wait for a fixed time",
         "Go to step if a bar condition",
         "Read keys from screen and press them",
-        "Timing game: press a key when the marker is on the target",
+        "Timing game: press when the marker hits the target",
         "Ring game: click balls as their ring closes",
         "Hold a key for a set time",
     };
@@ -77,6 +77,7 @@ public sealed class RoutineStepForm : Form
         Result = existing?.Clone() ?? new RoutineStep();
 
         Text            = existing == null ? "Add step" : "Edit step";
+        Icon = Theme.AppIcon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox     = false;
         MinimizeBox     = false;
@@ -85,11 +86,11 @@ public sealed class RoutineStepForm : Form
         StartPosition   = FormStartPosition.CenterParent;
         BackColor       = Theme.BgBase;
         ForeColor       = Theme.TextPrimary;
-        Font            = new Font("Segoe UI", 9.25f);
+        Font            = Theme.BodyFont;
         ClientSize      = new Size(FormWidth, 286);
 
-        Controls.Add(Theme.CreateTagLabel("STEP TYPE", Pad, 12, Theme.AccentOrange));
-        _typeCombo = Theme.CreateCombo(Pad, 30, FormWidth - Pad * 2);
+        Controls.Add(Theme.CreateTagLabel("STEP TYPE", Pad, 6, Theme.AccentOrange));
+        _typeCombo = Theme.CreateCombo(Pad, 32, FormWidth - Pad * 2);
         _typeCombo.Items.AddRange(TypeLabels);
         Controls.Add(_typeCombo);
 
@@ -103,8 +104,7 @@ public sealed class RoutineStepForm : Form
         // The first condition row is mandatory (a step always needs at least one condition)
         _conditionRows.Add(BuildConditionRow(removable: false));
 
-        _addConditionButton = Theme.CreateButton("+ ADD CONDITION", Pad, 0, 160, Theme.AccentBlue, height: 24, isOutline: true);
-        _addConditionButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _addConditionButton = Theme.CreateButton("+ Add condition", Pad, 0, 160, Theme.AccentBlue, height: 24, isOutline: true);
         _addConditionButton.Click += (_, _) => { _conditionRows.Add(BuildConditionRow(removable: true)); Relayout(); };
         Controls.Add(_addConditionButton);
 
@@ -115,100 +115,89 @@ public sealed class RoutineStepForm : Form
         _keyControls = new (Control, int)[] { (keyCap, 4), (_keyCombo, 0) };
 
         // Macro row
-        var macroCap = Caption("Macro file (blank = the macro currently in the Macro tab)", 14, 112);
+        var macroCap = Caption("Macro file (leave blank to use the current macro)", 14, 100);
         _macroPath = new TextBox
         {
-            Location = new Point(14, 132), Size = new Size(252, 26), BackColor = Theme.BgCard, ForeColor = Theme.TextPrimary,
-            BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.75f),
+            Location = new Point(14, 126), Size = new Size(254, 26), BackColor = Theme.BgCard, ForeColor = Theme.TextPrimary,
+            BorderStyle = BorderStyle.FixedSingle, Font = Theme.BodyFont,
         };
-        _browse = Theme.CreateButton("BROWSE", 272, 131, 54, Theme.BgCard, height: 26, isOutline: true);
-        _browse.Font = new Font("Segoe UI Semibold", 7f);
+        _browse = Theme.CreateButton("Browse…", 276, 124, 82, Theme.BgCard, height: 26, isOutline: true);
         _browse.Click += (_, _) => BrowseMacro();
         _macroControls = new Control[] { macroCap, _macroPath, _browse };
 
         // Click row
         var xCap = Caption("X", 14, 114);
-        _x = Theme.CreateNumeric(30, 110, 64, 0, -20000, 20000, 1);
-        var yCap = Caption("Y", 102, 114);
-        _y = Theme.CreateNumeric(118, 110, 64, 0, -20000, 20000, 1);
-        _pick = Theme.CreateButton("◎ PICK", 190, 109, 64, Theme.AccentPurple, height: 28, isOutline: true);
-        _pick.Font = new Font("Segoe UI Semibold", 7.75f);
+        _x = Theme.CreateNumeric(30, 110, 80, 0, -20000, 20000, 1);
+        var yCap = Caption("Y", 116, 114);
+        _y = Theme.CreateNumeric(132, 110, 80, 0, -20000, 20000, 1);
+        _pick = Theme.CreateButton("Pick", 220, 110, 54, Theme.AccentGreen, height: 28, isOutline: true);
         _pick.Click += (_, _) => PickPoint();
-        _buttonCombo = Theme.CreateCombo(262, 110, 64);
+        _buttonCombo = Theme.CreateCombo(282, 110, 76);
         _buttonCombo.Items.AddRange(new object[] { "Left", "Right", "Middle" });
         _clickControls = new Control[] { xCap, _x, yCap, _y, _pick, _buttonCombo };
 
         // Delay row
         var secCap = Caption("Seconds", 14, 114);
-        _seconds = Theme.CreateNumeric(70, 110, 80, 1, 0.05m, 3600, 0.5m);
+        _seconds = Theme.CreateNumeric(82, 110, 96, 1, 0.05m, 3600, 0.5m);
         _seconds.DecimalPlaces = 2;
         _delayControls = new Control[] { secCap, _seconds };
 
         // Timeout row (conditions)
         var toCap = Caption("Give up after", 14, 0);
-        _timeout = Theme.CreateNumeric(92, 0, 64, 0, 0, 86400, 5);
-        var toSec = Caption("seconds", 160, 0);
-        _timeoutHint = Caption("0 = wait forever", 218, 0);
+        _timeout = Theme.CreateNumeric(104, 0, 80, 0, 0, 86400, 5);
+        var toSec = Caption("seconds", 190, 0);
+        _timeoutHint = Caption("0 = wait forever", 250, 0);
         _timeoutControls = new (Control, int)[] { (toCap, 4), (_timeout, 0), (toSec, 4), (_timeoutHint, 4) };
 
         // Read-keys block: pick the region that shows the key prompt, teach glyph looks, test what gets read
-        _regionButton = Theme.CreateButton("▭ REGION", Pad, 0, 110, Theme.AccentYellow, height: 26, isOutline: true);
-        _regionButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _regionButton = Theme.CreateButton("Region", Pad, 0, 110, Theme.AccentYellow, height: 26, isOutline: true);
         _regionButton.Click += (_, _) => PickReadRegion();
         _regionButton.MouseEnter += (_, _) => ShowOutline(Result.ReadRegion);
         _regionButton.MouseLeave += (_, _) => HideOutline();
-        _letterColorButton = Theme.CreateButton("◉ LETTER COLOR", Pad + 118, 0, 140, Theme.AccentYellow, height: 26, isOutline: true);
-        _letterColorButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _letterColorButton = Theme.CreateButton("Letter color", Pad + 118, 0, 140, Theme.AccentYellow, height: 26, isOutline: true);
         _letterColorButton.Click += (_, _) => PickLetterColor();
         _letterColorButton.MouseUp += (_, e) => { if (e.Button == MouseButtons.Right) ClearLetterColor(); };
         new ToolTip().SetToolTip(_letterColorButton,
             "Click, then click the inside colour of the letters (not the outline). Reads only that colour, which is much more reliable for outlined game text. Right-click to go back to automatic.");
-        _teachButton = Theme.CreateButton("✎ TEACH", Pad, 0, 100, Theme.AccentPurple, height: 26, isOutline: true);
-        _teachButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _teachButton = Theme.CreateButton("Teach", Pad, 0, 100, Theme.AccentGreen, height: 26, isOutline: true);
         _teachButton.Click += (_, _) => TeachGlyphs();
-        _testButton = Theme.CreateButton("▶ TEST", Pad + 108, 0, 80, Theme.AccentGreen, height: 26, isOutline: true);
-        _testButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _testButton = Theme.CreateButton("Test", Pad + 108, 0, 80, Theme.AccentGreen, height: 26, isOutline: true);
         _testButton.Click += (_, _) => TestRead();
-        _clearGlyphsButton = Theme.CreateButton("CLEAR", Pad + 196, 0, 70, Theme.BgCard, height: 26, isOutline: true);
-        _clearGlyphsButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _clearGlyphsButton = Theme.CreateButton("Clear", Pad + 196, 0, 70, Theme.BgCard, height: 26, isOutline: true);
         _clearGlyphsButton.Click += (_, _) => { Result.Glyphs.Clear(); RefreshReadInfo(); };
         _readInfo = new Label
         {
-            Location = new Point(Pad, 0), Size = new Size(FormWidth - Pad * 2, 34), ForeColor = Theme.TextMuted,
-            Font = new Font("Segoe UI", 8.25f), UseMnemonic = false,
+            Location = new Point(Pad, 0), Size = new Size(FormWidth - Pad * 2, 38), ForeColor = Theme.TextMuted,
+            Font = Theme.BodyFont, UseMnemonic = false,
         };
         _readKind = Theme.CreateCombo(Pad + 266, 0, 78);
         _readKind.Items.AddRange(new object[] { "Letters", "Arrows" });
         _readKind.SelectedIndex = 0;
         _readKind.SelectedIndexChanged += (_, _) => { Result.ReadArrows = _readKind.SelectedIndex == 1; _lastRead = ""; RefreshReadInfo(); };
         var gapCap = Caption("Pause between presses", Pad, 0);
-        _gap = Theme.CreateNumeric(150, 0, 64, 150, 0, 2000, 20);
-        var gapUnit = Caption("ms", 218, 0);
+        _gap = Theme.CreateNumeric(162, 0, 74, 150, 0, 2000, 20);
+        var gapUnit = Caption("ms", 242, 0);
         _readControls = new (Control, int)[] { (_regionButton, 0), (_letterColorButton, 0), (_readKind, 0), (_teachButton, 36), (_testButton, 36), (_clearGlyphsButton, 36), (_readInfo, 72), (gapCap, 148 + 4), (_gap, 148), (gapUnit, 148 + 4) };
 
         // Timing-game block: the strip to watch, the target's colour(s), the marker's colour, how many presses
-        _zoneButton = Theme.CreateButton("▭ REGION", Pad, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
-        _zoneButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _zoneButton = Theme.CreateButton("Region", Pad, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
         _zoneButton.Click += (_, _) => PickZoneRegion();
         _zoneButton.MouseEnter += (_, _) => ShowOutline(Result.ZoneRegion);
         _zoneButton.MouseLeave += (_, _) => HideOutline();
-        _targetColorButton = Theme.CreateButton("◉ TARGET", Pad + 114, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
-        _targetColorButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _targetColorButton = Theme.CreateButton("Target", Pad + 114, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
         _targetColorButton.Click += (_, _) => PickTargetColor();
         _targetColorButton.MouseUp += (_, e) => { if (e.Button == MouseButtons.Right) { Result.TargetColorsArgb.Clear(); RefreshTimingInfo(); } };
-        _markerColorButton = Theme.CreateButton("◉ MARKER", Pad + 228, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
-        _markerColorButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _markerColorButton = Theme.CreateButton("Marker", Pad + 228, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
         _markerColorButton.Click += (_, _) => PickMarkerColor();
         var hitsCap = Caption("Stop after", Pad, 0);
-        _hits = Theme.CreateNumeric(80, 0, 56, 0, 0, 100000, 1);
-        var hitsHint = Caption("presses (0 = until the target disappears)", 142, 0);
-        _timingTestButton = Theme.CreateButton("▶ TEST", Pad, 0, 80, Theme.AccentGreen, height: 26, isOutline: true);
-        _timingTestButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _hits = Theme.CreateNumeric(90, 0, 84, 0, 0, 100000, 1);
+        var hitsHint = Caption("presses (0 = until gone)", 180, 0);
+        _timingTestButton = Theme.CreateButton("Test", Pad, 0, 80, Theme.AccentGreen, height: 26, isOutline: true);
         _timingTestButton.Click += (_, _) => TestTiming();
         _timingInfo = new Label
         {
-            Location = new Point(Pad + 88, 0), Size = new Size(FormWidth - Pad * 2 - 88, 34), ForeColor = Theme.TextMuted,
-            Font = new Font("Segoe UI", 8.25f), UseMnemonic = false,
+            Location = new Point(Pad + 88, 0), Size = new Size(FormWidth - Pad * 2 - 88, 42), ForeColor = Theme.TextMuted,
+            Font = Theme.BodyFont, UseMnemonic = false,
         };
         _timingControls = new (Control, int)[]
         {
@@ -221,31 +210,28 @@ public sealed class RoutineStepForm : Form
         timingToolTips.SetToolTip(_markerColorButton, "Colour of the moving marker (white by default; only change it if yours isn't white). The screen freezes while you pick.");
 
         // Ring-game block: the area to search, the ring's colour(s), click timing, how many balls and (optionally) the ball size
-        _ringZoneButton = Theme.CreateButton("▭ REGION", Pad, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
-        _ringZoneButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _ringZoneButton = Theme.CreateButton("Region", Pad, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
         _ringZoneButton.Click += (_, _) => PickZoneRegion();
         _ringZoneButton.MouseEnter += (_, _) => ShowOutline(Result.ZoneRegion);
         _ringZoneButton.MouseLeave += (_, _) => HideOutline();
-        _ringColorButton = Theme.CreateButton("◉ RING", Pad + 114, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
-        _ringColorButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _ringColorButton = Theme.CreateButton("Ring", Pad + 114, 0, 108, Theme.AccentYellow, height: 26, isOutline: true);
         _ringColorButton.Click += (_, _) => PickRingColor();
         _ringColorButton.MouseUp += (_, e) => { if (e.Button == MouseButtons.Right) { Result.RingColorsArgb.Clear(); RefreshRingInfo(); } };
         var leadCap = Caption("Click", Pad, 0);
-        _lead = Theme.CreateNumeric(50, 0, 60, 25, -200, 500, 5);
-        var leadHint = Caption("ms before the ring closes", 116, 0);
+        _lead = Theme.CreateNumeric(60, 0, 68, 25, -200, 500, 5);
+        var leadHint = Caption("ms before the ring closes", 136, 0);
         var ringHitsCap = Caption("Stop after", Pad, 0);
-        _ringHits = Theme.CreateNumeric(80, 0, 56, 0, 0, 100000, 1);
-        var ringHitsHint = Caption("balls (0 = until none are left)", 142, 0);
+        _ringHits = Theme.CreateNumeric(90, 0, 84, 0, 0, 100000, 1);
+        var ringHitsHint = Caption("balls (0 = until none left)", 180, 0);
         var radiusCap = Caption("Ball radius", Pad, 0);
-        _ballRadius = Theme.CreateNumeric(84, 0, 56, 0, 0, 400, 1);
-        var radiusHint = Caption("px (0 = measure it from the screen)", 146, 0);
-        _ringTestButton = Theme.CreateButton("▶ TEST", Pad, 0, 80, Theme.AccentGreen, height: 26, isOutline: true);
-        _ringTestButton.Font = new Font("Segoe UI Semibold", 7.75f);
+        _ballRadius = Theme.CreateNumeric(90, 0, 64, 0, 0, 400, 1);
+        var radiusHint = Caption("px (0 = auto-detect)", 160, 0);
+        _ringTestButton = Theme.CreateButton("Test", Pad, 0, 80, Theme.AccentGreen, height: 26, isOutline: true);
         _ringTestButton.Click += (_, _) => TestRing();
         _ringInfo = new Label
         {
-            Location = new Point(Pad + 88, 0), Size = new Size(FormWidth - Pad * 2 - 88, 34), ForeColor = Theme.TextMuted,
-            Font = new Font("Segoe UI", 8.25f), UseMnemonic = false,
+            Location = new Point(Pad + 88, 0), Size = new Size(FormWidth - Pad * 2 - 88, 42), ForeColor = Theme.TextMuted,
+            Font = Theme.BodyFont, UseMnemonic = false,
         };
         _ringControls = new (Control, int)[]
         {
@@ -261,15 +247,15 @@ public sealed class RoutineStepForm : Form
 
         // Jump row
         var jumpCap = Caption("Go to step", 14, 0);
-        _jump = Theme.CreateNumeric(80, 0, 56, 1, 1, _stepCount + 1, 1);
+        _jump = Theme.CreateNumeric(92, 0, 76, 1, 1, _stepCount + 1, 1);
         _jumpControls = new (Control, int)[] { (jumpCap, 4), (_jump, 0) };
 
         // Bail-out row (wait / hold): leave early when Health drops, so a death can't leave the routine stuck
         var bailCap = Caption("Or if Health <", 14, 0);
-        _bailPct = Theme.CreateNumeric(92, 0, 56, 0, 0, 100, 1);
-        var bailMid = Caption("% go to step", 152, 0);
-        _bailJump = Theme.CreateNumeric(226, 0, 56, 0, 0, _stepCount + 1, 1);
-        var bailHint = Caption("0 = off", 288, 0);
+        _bailPct = Theme.CreateNumeric(102, 0, 60, 0, 0, 100, 1);
+        var bailMid = Caption("% go to step", 168, 0);
+        _bailJump = Theme.CreateNumeric(244, 0, 60, 0, 0, _stepCount + 1, 1);
+        var bailHint = Caption("0 = off", 310, 0);
         _bailControls = new (Control, int)[] { (bailCap, 4), (_bailPct, 0), (bailMid, 4), (_bailJump, 0), (bailHint, 4) };
 
         foreach (var (c, _) in _bailControls) Controls.Add(c);
@@ -283,8 +269,8 @@ public sealed class RoutineStepForm : Form
         foreach (var (c, _) in _timingControls) Controls.Add(c);
         foreach (var (c, _) in _ringControls) Controls.Add(c);
 
-        _okButton = Theme.CreateButton("SAVE STEP", Pad, 238, 168, Theme.AccentGreen, height: 34);
-        _cancelButton = Theme.CreateButton("CANCEL", 190, 238, 168, Theme.BgCard, height: 34, isOutline: true);
+        _okButton = Theme.CreateButton("Save step", Pad, 238, 168, Theme.AccentGreen, height: 34);
+        _cancelButton = Theme.CreateButton("Cancel", 190, 238, 168, Theme.BgCard, height: 34, isOutline: true);
         _okButton.Click += (_, _) => { Commit(); DialogResult = DialogResult.OK; Close(); };
         _cancelButton.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
         Controls.Add(_okButton);
@@ -300,14 +286,13 @@ public sealed class RoutineStepForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        int enabled = 1;
-        NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref enabled, sizeof(int));
+        Theme.ApplyTitleBar(Handle);
     }
 
     private static Label Caption(string text, int x, int y) => new()
     {
         Text = text, Location = new Point(x, y), AutoSize = true,
-        ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f), UseMnemonic = false,
+        ForeColor = Theme.TextMuted, Font = Theme.BodyFont, UseMnemonic = false,
     };
 
     private ConditionRowUi BuildConditionRow(bool removable)
@@ -316,11 +301,12 @@ public sealed class RoutineStepForm : Form
         {
             Bar = Theme.CreateCombo(0, 0, 90),
             Op = Theme.CreateCombo(0, 0, 104),
-            Percent = Theme.CreateNumeric(0, 0, 54, 50, 0, 100, 5),
+            Percent = Theme.CreateNumeric(0, 0, 60, 50, 0, 100, 5),
             PctLabel = Caption("%", 0, 0),
         };
         row.Bar.Items.AddRange(RoutineStep.BarNames);
         row.Op.Items.AddRange(new object[] { "is at least", "is below" });
+        row.Bar.SelectedIndex = row.Op.SelectedIndex = 0;
         Controls.Add(row.Bar);
         Controls.Add(row.Op);
         Controls.Add(row.Percent);
@@ -329,7 +315,6 @@ public sealed class RoutineStepForm : Form
         if (removable)
         {
             row.Remove = Theme.CreateButton("✕", 0, 0, 24, Theme.BgCard, height: 24, isOutline: true);
-            row.Remove.Font = new Font("Segoe UI Semibold", 8f);
             row.Remove.Click += (_, _) => RemoveConditionRow(row);
             Controls.Add(row.Remove);
         }
@@ -449,8 +434,8 @@ public sealed class RoutineStepForm : Form
                 row.Bar.Location = new Point(Pad, rowY);
                 row.Op.Location = new Point(Pad + 98, rowY);
                 row.Percent.Location = new Point(Pad + 98 + 112, rowY);
-                row.PctLabel.Location = new Point(Pad + 98 + 112 + 62, rowY + 4);
-                row.Remove?.SetBounds(Pad + 98 + 112 + 62 + 20, rowY, 24, 24);
+                row.PctLabel.Location = new Point(Pad + 98 + 112 + 66, rowY + 4);
+                row.Remove?.SetBounds(Pad + 98 + 112 + 66 + 20, rowY, 24, 24);
                 rowY += ConditionRowHeight;
             }
             _addConditionButton.Location = new Point(Pad, rowY + 2);
@@ -503,8 +488,8 @@ public sealed class RoutineStepForm : Form
             RoutineStepType.WaitUntil or RoutineStepType.HoldKeyUntil => bailY + 30,
             RoutineStepType.JumpIf => jumpY + 30,
             RoutineStepType.ReadKeys => 70 + 148 + 30,
-            RoutineStepType.TimingGame => 70 + 150 + 34,
-            RoutineStepType.RingGame => 70 + 182 + 34,
+            RoutineStepType.TimingGame => 70 + 150 + 42,
+            RoutineStepType.RingGame => 70 + 182 + 42,
             _ => 170,
         };
         contentBottom = Math.Max(contentBottom, 170);
@@ -642,14 +627,14 @@ public sealed class RoutineStepForm : Form
     private void RefreshTimingInfo()
     {
         var r = Result;
-        _zoneButton.Text = r.ZoneWidth > 0 ? $"▭ {r.ZoneWidth}×{r.ZoneHeight}" : "▭ REGION";
+        _zoneButton.Text = r.ZoneWidth > 0 ? $"▭ {r.ZoneWidth}×{r.ZoneHeight}" : "Region";
         _targetColorButton.Text = r.TargetColorsArgb.Count == 0
-            ? "◉ TARGET"
+            ? "Target"
             : $"◉ {Hex(Color.FromArgb(r.TargetColorsArgb[0]))}{(r.TargetColorsArgb.Count > 1 ? $"+{r.TargetColorsArgb.Count - 1}" : "")}";
         _markerColorButton.Text = $"◉ {Hex(Color.FromArgb(r.MarkerColorArgb))}";
 
         _timingInfo.Text = string.IsNullOrEmpty(_lastTiming)
-            ? "Pick the strip, click TARGET on the zone, then TEST."
+            ? "Pick a region and target color, then test."
             : _lastTiming;
     }
 
@@ -683,13 +668,13 @@ public sealed class RoutineStepForm : Form
     private void RefreshRingInfo()
     {
         var r = Result;
-        _ringZoneButton.Text = r.ZoneWidth > 0 ? $"▭ {r.ZoneWidth}×{r.ZoneHeight}" : "▭ REGION";
+        _ringZoneButton.Text = r.ZoneWidth > 0 ? $"▭ {r.ZoneWidth}×{r.ZoneHeight}" : "Region";
         _ringColorButton.Text = r.RingColorsArgb.Count == 0
-            ? "◉ RING"
+            ? "Ring"
             : $"◉ {Hex(Color.FromArgb(r.RingColorsArgb[0]))}{(r.RingColorsArgb.Count > 1 ? $"+{r.RingColorsArgb.Count - 1}" : "")}";
 
         _ringInfo.Text = string.IsNullOrEmpty(_lastRing)
-            ? "Pick the play area, click RING a few times (light, middle, dark), then TEST with a ring on screen."
+            ? "Pick the region and ring shades, then test with a ring on screen."
             : _lastRing;
     }
 
@@ -737,8 +722,8 @@ public sealed class RoutineStepForm : Form
     {
         var r = Result;
         bool arrows = r.ReadArrows;
-        _regionButton.Text = r.ReadWidth > 0 ? $"▭ {r.ReadWidth}×{r.ReadHeight}" : "▭ REGION";
-        _letterColorButton.Text = r.HasReadColor ? $"◉ {Hex(Color.FromArgb(r.ReadColorArgb))}" : "◉ LETTER COLOR";
+        _regionButton.Text = r.ReadWidth > 0 ? $"▭ {r.ReadWidth}×{r.ReadHeight}" : "Region";
+        _letterColorButton.Text = r.HasReadColor ? $"◉ {Hex(Color.FromArgb(r.ReadColorArgb))}" : "Letter color";
 
         // Arrows are recognised by shape alone, so letter colour and teaching don't apply
         _letterColorButton.Enabled = !arrows;
@@ -802,15 +787,16 @@ public sealed class RoutineStepForm : Form
     {
         using var dlg = new Form
         {
+            Icon = Theme.AppIcon,
             Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
             ShowInTaskbar = false, TopMost = true, StartPosition = FormStartPosition.CenterParent,
-            BackColor = Theme.BgBase, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI", 9.25f),
+            BackColor = Theme.BgBase, ForeColor = Theme.TextPrimary, Font = Theme.BodyFont,
             ClientSize = new Size(340, 140),
         };
         dlg.Controls.Add(new Label
         {
             Text = prompt, Location = new Point(Pad, 12), Size = new Size(312, 40),
-            ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f), UseMnemonic = false,
+            ForeColor = Theme.TextMuted, Font = Theme.BodyFont, UseMnemonic = false,
         });
         var box = new TextBox
         {
@@ -826,11 +812,7 @@ public sealed class RoutineStepForm : Form
         dlg.Controls.Add(cancel);
         dlg.AcceptButton = ok;
         dlg.CancelButton = cancel;
-        dlg.HandleCreated += (_, _) =>
-        {
-            int enabled = 1;
-            NativeMethods.DwmSetWindowAttribute(dlg.Handle, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref enabled, sizeof(int));
-        };
+        dlg.HandleCreated += (_, _) => Theme.ApplyTitleBar(dlg.Handle);
 
         return dlg.ShowDialog(this) == DialogResult.OK ? box.Text : null;
     }

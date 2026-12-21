@@ -27,28 +27,26 @@ public partial class MainForm
 
     private void AddScreenConditionsCard(Panel parent, int pad, int innerPad, int cardWidth, ref int my)
     {
-        var card = Theme.CreateCard(pad, my, cardWidth, 186, Theme.AccentYellow);
-        card.Controls.Add(Theme.CreateTagLabel("BARS (ENERGY / HEALTH)", innerPad, 10, Theme.AccentYellow));
+        var card = Theme.CreateCard(pad, my, cardWidth, 164);
+        card.Controls.Add(Theme.CreateTagLabel("Bar detection", innerPad, 12, Theme.AccentYellow));
 
         string[] names = { "Energy", "Health" };
         for (int k = 0; k < names.Length; k++)
         {
             var row = new ConditionRow { Condition = new ScreenCondition { Name = names[k], MinPercent = k == 0 ? 50 : 30 } };
-            int y = 32 + k * 58;
+            int y = 40 + k * 58;
 
-            row.Enabled = Theme.CreateCheckBox($"{names[k]} bar", innerPad, y);
-            var minLabel = new Label { Text = "Min", Location = new Point(196, y + 3), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-            row.MinPercent = Theme.CreateNumeric(222, y, 58, row.Condition.MinPercent, 1, 100, 5);
-            var pctLabel = new Label { Text = "%", Location = new Point(284, y + 3), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
+            row.Enabled = Theme.CreateCheckBox($"{names[k]} bar", innerPad, y + 4);
+            var minLabel = new Label { Text = "Min", Location = new Point(198, y + 5), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
+            row.MinPercent = Theme.CreateNumeric(232, y, 60, row.Condition.MinPercent, 1, 100, 5);
+            var pctLabel = new Label { Text = "%", Location = new Point(296, y + 5), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
 
-            row.RegionButton = Theme.CreateButton("▭ REGION", innerPad, y + 28, 100, Theme.AccentYellow, height: 24, isOutline: true);
-            row.ColorButton  = Theme.CreateButton("◉ COLOR", innerPad + 106, y + 28, 100, Theme.AccentYellow, height: 24, isOutline: true);
-            row.RegionButton.Font = new Font("Segoe UI Semibold", 7.75f);
-            row.ColorButton.Font  = new Font("Segoe UI Semibold", 7.75f);
+            row.RegionButton = Theme.CreateButton("Set region", innerPad, y + 30, 100, Theme.BgCard, height: 24, isOutline: true);
+            row.ColorButton  = Theme.CreateButton("Pick color", innerPad + 106, y + 30, 100, Theme.BgCard, height: 24, isOutline: true);
             row.Readout = new Label
             {
-                Text = "NOT SET", Location = new Point(innerPad + 214, y + 31), Size = new Size(96, 18),
-                ForeColor = Theme.TextMuted, Font = new Font("Segoe UI Semibold", 8f), UseMnemonic = false,
+                Text = "Not set", Location = new Point(innerPad + 214, y + 33), Size = new Size(90, 20),
+                ForeColor = Theme.TextMuted, Font = Theme.ButtonFont, UseMnemonic = false,
             };
 
             var captured = row;
@@ -67,8 +65,8 @@ public partial class MainForm
             _conditionRows.Add(row);
         }
 
-        var tolLabel = new Label { Text = "Tolerance", Location = new Point(innerPad, 152), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _screenToleranceNumeric = Theme.CreateNumeric(innerPad + 62, 148, 56, 40, 0, 255, 5);
+        var tolLabel = new Label { Text = "Tolerance", Location = new Point(164, 13), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
+        _screenToleranceNumeric = Theme.CreateNumeric(244, 8, 72, 40, 0, 255, 5);
         _screenModeCombo = Theme.CreateCombo(0, 0, 10);
         _screenModeCombo.Items.AddRange(new object[] { "Wait until met", "Stop if not met" });
         _screenModeCombo.SelectedIndex = 0;
@@ -77,7 +75,7 @@ public partial class MainForm
         card.Controls.Add(_screenToleranceNumeric);
 
         parent.Controls.Add(card);
-        my += card.Height + 10;
+        my += card.Height + 8;
 
         _screenReadoutTimer.Tick += (_, _) => UpdateConditionReadouts();
         _screenReadoutTimer.Start();
@@ -119,7 +117,7 @@ public partial class MainForm
     // Shows the primary color's hex, plus a count of any extra colors picked for recoloring bars
     private static string ColorButtonText(ScreenCondition c)
     {
-        if (!c.HasColor) return "◉ COLOR";
+        if (!c.HasColor) return "Pick color";
         string hex = $"#{c.FillColor.R:X2}{c.FillColor.G:X2}{c.FillColor.B:X2}";
         return c.ExtraColorsArgb.Count == 0 ? $"◉ {hex}" : $"◉ {hex}+{c.ExtraColorsArgb.Count}";
     }
@@ -172,7 +170,7 @@ public partial class MainForm
         foreach (var row in _conditionRows)
         {
             var c = row.Condition;
-            row.RegionButton.Text = c.RegionWidth > 0 ? $"▭ {c.RegionWidth}×{c.RegionHeight}" : "▭ REGION";
+            row.RegionButton.Text = c.RegionWidth > 0 ? $"▭ {c.RegionWidth}×{c.RegionHeight}" : "Set region";
             row.ColorButton.Text  = ColorButtonText(c);
             ApplyPickedColor(row.ColorButton, c);
             _conditionColorTip.SetToolTip(row.ColorButton, ColorButtonTip(c));
@@ -180,14 +178,14 @@ public partial class MainForm
             double level = c.Measure(tol);
             if (level < 0)
             {
-                row.Readout.Text = "NOT SET";
+                row.Readout.Text = "Not set";
                 row.Readout.ForeColor = Theme.TextMuted;
             }
             else
             {
                 bool met = level >= c.MinPercent;
-                row.Readout.Text = $"{level:F0}% {(met ? "✓ MET" : "✗ LOW")}";
-                row.Readout.ForeColor = met ? Theme.AccentGreen : Theme.Danger;
+                row.Readout.Text = $"{level:F0}% {(met ? "✓ Met" : "✗ Low")}";
+                row.Readout.ForeColor = met ? Theme.AccentGreen : Theme.SignalRed;
             }
         }
     }
@@ -219,13 +217,11 @@ public partial class MainForm
                 if (!_macroPlayer.IsPlaying) return;
                 if (conditionName is null)
                 {
-                    _statusLabel.Text = "PLAYING MACRO...";
-                    _statusLabel.ForeColor = Theme.AccentGreen;
+                    _statusLabel.SetStatus(StatusKind.Running, "Playing macro…");
                 }
                 else
                 {
-                    _statusLabel.Text = $"WAITING · {conditionName.ToUpperInvariant()} TOO LOW";
-                    _statusLabel.ForeColor = Theme.AccentOrange;
+                    _statusLabel.SetStatus(StatusKind.Waiting, $"Waiting · {conditionName} too low");
                 }
             }));
         }

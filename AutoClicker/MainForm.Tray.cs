@@ -15,21 +15,14 @@ public partial class MainForm
             ShowImageMargin = false,
         };
         var itemShow       = new ToolStripMenuItem("Open Reflex", null, (_, _) => RestoreFromTray());
-        var itemStartClick = new ToolStripMenuItem("Start Clicker", null, (_, _) => StartClicking());
-        var itemStopClick  = new ToolStripMenuItem("Stop Clicker", null, (_, _) => StopClicking());
-        var itemRecMacro   = new ToolStripMenuItem("Record Macro", null, (_, _) => ToggleMacroRecording());
-        var itemPlayMacro  = new ToolStripMenuItem("Play Macro", null, (_, _) => ToggleMacroPlayback());
+        var toggle = new ToolStripMenuItem("", null, (_, _) => ToggleSelected());
+        contextMenu.Opening += (_, _) => toggle.Text = _toggleButton.Text;
         var itemStopAll    = new ToolStripMenuItem("Stop All", null, (_, _) => StopAll());
         var itemExit       = new ToolStripMenuItem("Exit", null, (_, _) => ForceExit());
 
         contextMenu.Items.Add(itemShow);
         contextMenu.Items.Add(new ToolStripSeparator());
-        contextMenu.Items.Add(itemStartClick);
-        contextMenu.Items.Add(itemStopClick);
-        contextMenu.Items.Add(new ToolStripSeparator());
-        contextMenu.Items.Add(itemRecMacro);
-        contextMenu.Items.Add(itemPlayMacro);
-        contextMenu.Items.Add(new ToolStripSeparator());
+        contextMenu.Items.Add(toggle);
         contextMenu.Items.Add(itemStopAll);
         contextMenu.Items.Add(new ToolStripSeparator());
         contextMenu.Items.Add(itemExit);
@@ -64,7 +57,7 @@ public partial class MainForm
         {
             e.Cancel = true;
             Hide();
-            _trayIcon.ShowBalloonTip(1200, "Reflex", "Minimized to system tray. Double-click to restore, or use your hotkeys.", ToolTipIcon.Info);
+            _trayIcon.ShowBalloonTip(1200, "Reflex", "Minimized to system tray. Double-click to restore, or use the global toggle.", ToolTipIcon.Info);
             return;
         }
 

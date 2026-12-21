@@ -53,7 +53,6 @@ public partial class MainForm
             Select(_limitUnitCombo, s.LimitUnit);
 
             Select(_hotkeyStartCombo, s.HotkeyStartKey);
-            Select(_hotkeyStopCombo,  s.HotkeyStopKey);
 
             _alwaysOnTopCheck.Checked = s.AlwaysOnTop;
             _pauseOnMoveCheck.Checked = s.PauseOnMouseMove;
@@ -69,8 +68,6 @@ public partial class MainForm
             _macroMouseMoveCheck.Checked   = s.MacroRecordMouseMove;
             _macroPauseOnMoveCheck.Checked = s.MacroPauseOnMouseMove;
 
-            Select(_hotkeyRecCombo, s.HotkeyRecordKey);
-            Select(_hotkeyPlayCombo, s.HotkeyPlayKey);
             LoadScreenSettings(s);
             LoadRoutineSettings(s);
 
@@ -132,20 +129,17 @@ public partial class MainForm
                 LimitUnit         = _limitUnitCombo.SelectedItem?.ToString() ?? "clicks",
 
                 HotkeyStartKey    = _hotkeyStartCombo.SelectedItem?.ToString() ?? "F6",
-                HotkeyStopKey     = _hotkeyStopCombo.SelectedItem?.ToString() ?? "F7",
 
                 AlwaysOnTop       = _alwaysOnTopCheck.Checked,
                 PauseOnMouseMove  = _pauseOnMoveCheck.Checked,
                 CloseToTray       = _closeToTrayCheck.Checked,
 
                 // Macro / TinyTask settings
-                ActiveTab              = _tabRoutineRadio.Checked ? "Routine" : _tabMacroRadio.Checked ? "Macro" : "AutoClicker",
+                ActiveTab              = _currentMode.ToString(),
                 MacroSpeed             = _macroSpeedCombo.SelectedItem?.ToString() ?? "1.0x",
                 MacroRepeat            = _macroRepeatCombo.SelectedItem?.ToString() ?? "1x",
                 MacroRecordMouseMove   = _macroMouseMoveCheck.Checked,
                 MacroPauseOnMouseMove  = _macroPauseOnMoveCheck.Checked,
-                HotkeyRecordKey        = _hotkeyRecCombo.SelectedItem?.ToString() ?? "F8",
-                HotkeyPlayKey          = _hotkeyPlayCombo.SelectedItem?.ToString() ?? "F9",
                 LastMacroPath          = _lastLoadedMacroPath,
             };
             SaveScreenSettings(s);

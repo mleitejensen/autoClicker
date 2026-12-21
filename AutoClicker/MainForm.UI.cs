@@ -7,119 +7,77 @@ namespace AutoClicker;
 
 public partial class MainForm
 {
+    private const int WindowWidth = 356;
+    private const int PageHeight = 424;
+    private const int PageTop = 56;
+    private Panel _settingsPanel = null!;
+    private RadioButton _settingsTab = null!;
+    private readonly ToolTip _settingsTip = new();
+
     private void BuildUI()
     {
         const int pad = 14;
         const int innerPad = 12;
-        const int cardWidth = 328;
-        int y = pad;
+        const int cardWidth = WindowWidth - 2 * pad;
 
         BackColor = Theme.BgBase;
         ForeColor = Theme.TextPrimary;
-        Font      = new Font("Segoe UI", 9.25f);
+        Font      = Theme.BodyFont;
 
-        // --- Header Wordmark (design.md Section 3) ---
-        var wordmarkPanel = new FlowLayoutPanel
+        DoubleBuffered = true;
+        var navigation = Theme.CreateCard(pad, 8, cardWidth, 40);
+        Controls.Add(navigation);
+        RadioButton Mode(string title, int left, AppMode mode)
         {
-            Location     = new Point(pad, y),
-            Size         = new Size(190, 28),
-            BackColor    = Color.Transparent,
-            WrapContents = false,
-            Margin       = Padding.Empty,
-            Padding      = Padding.Empty,
-        };
+            var tab = Theme.CreateSegment(title, left, 4, mode == AppMode.Settings ? 38 : 90, mode == AppMode.AutoClicker);
+            tab.FillWhenIdle = false;
+            tab.Font = Theme.HeadingFont;
+            tab.CheckedChanged += (_, _) => { if (tab.Checked) SwitchTab(mode); };
+            navigation.Controls.Add(tab);
+            return tab;
+        }
 
-        var logoBox = new PictureBox
-        {
-            Size     = new Size(26, 26),
-            SizeMode = PictureBoxSizeMode.StretchImage,
-            Margin   = new Padding(0, 0, 8, 0),
-            Image    = new Icon(Icon, 32, 32).ToBitmap(),
-        };
-        var wordName = new Label
-        {
-            Text        = "REFLEX",
-            AutoSize    = true,
-            ForeColor   = Theme.TextPrimary,
-            Font        = new Font("Segoe UI", 13f, FontStyle.Bold),
-            Margin      = new Padding(0, 0, 0, 0),
-            UseMnemonic = false,
-        };
+        _tabClickerRadio = Mode("Clicker", 4, AppMode.AutoClicker);
+        _tabMacroRadio = Mode("Macro", 98, AppMode.Macro);
+        _tabRoutineRadio = Mode("Routine", 192, AppMode.Routine);
 
-        wordmarkPanel.Controls.Add(logoBox);
-        wordmarkPanel.Controls.Add(wordName);
-        Controls.Add(wordmarkPanel);
-        var subtitleLabel = new Label
-        {
-            Text        = "CLICK · RECORD · REACT",
-            Location    = new Point(pad + cardWidth - 160, y + 8),
-            Size        = new Size(160, 16),
-            TextAlign   = ContentAlignment.MiddleRight,
-            AutoSize    = false,
-            ForeColor   = Theme.TextMuted,
-            Font        = new Font("Segoe UI", 7.5f, FontStyle.Bold),
-            UseMnemonic = false,
-        };
-        Controls.Add(subtitleLabel);
-        y += 30;
+        _settingsTab = Mode("\uE713", 286, AppMode.Settings);
+        _settingsTab.Font = new Font("Segoe MDL2 Assets", 13f);
+        _settingsTab.AccessibleName = "Settings";
+        _settingsTip.SetToolTip(_settingsTab, "Settings");
+        Disposed += (_, _) => _settingsTip.Dispose();
 
-        // --- Mode Selector (Tabs) ---
-        const int tabWidth = (cardWidth - 16) / 3;
-        _tabClickerRadio = Theme.CreateSegment("⚡ CLICKER", pad, y, tabWidth, true, Theme.AccentBlue);
-        _tabMacroRadio   = Theme.CreateSegment("⏺ MACRO", pad + tabWidth + 8, y, tabWidth, false, Theme.AccentOrange);
-        _tabRoutineRadio = Theme.CreateSegment("⛓ ROUTINE", pad + (tabWidth + 8) * 2, y, tabWidth, false, Theme.AccentGreen);
-        _tabRoutineRadio.Font = new Font("Segoe UI Semibold", 8.5f);
-        _tabRoutineRadio.UseMnemonic = false;
-        _tabRoutineRadio.CheckedChanged += (_, _) => { if (_tabRoutineRadio.Checked) SwitchTab(AppMode.Routine); };
-        Controls.Add(_tabRoutineRadio);
-        _tabClickerRadio.Font = new Font("Segoe UI Semibold", 8.5f);
-        _tabMacroRadio.Font   = new Font("Segoe UI Semibold", 8.5f);
-        _tabClickerRadio.UseMnemonic = false;
-        _tabMacroRadio.UseMnemonic   = false;
-
-        _tabClickerRadio.CheckedChanged += (_, _) => { if (_tabClickerRadio.Checked) SwitchTab(AppMode.AutoClicker); };
-        _tabMacroRadio.CheckedChanged   += (_, _) => { if (_tabMacroRadio.Checked) SwitchTab(AppMode.Macro); };
-
-        Controls.Add(_tabClickerRadio);
-        Controls.Add(_tabMacroRadio);
-        y += 38;
-
-        int contentStartY = y;
+        _toggleButton = Theme.CreateButton("Start clicker", pad, 0, cardWidth, Theme.AccentGreen, 38);
+        _toggleButton.Click += (_, _) => ToggleSelected();
+        Controls.Add(_toggleButton);
 
         // =====================================================================
         // Container 1: Auto Clicker View
         // =====================================================================
         int cy = 0;
-        _clickerContainerPanel = new Panel
-        {
-            Location  = new Point(0, contentStartY),
-            Size      = new Size(cardWidth + pad * 2, 600),
-            BackColor = Color.Transparent,
-        };
+        _clickerContainerPanel = CreatePage();
 
         // --- 1. Input Card ---
-        var inputCard = Theme.CreateCard(pad, cy, cardWidth, 136, Theme.AccentBlue);
-        var inputHeader = Theme.CreateTagLabel("INPUT", innerPad, 10, Theme.AccentBlue);
-        inputCard.Controls.Add(inputHeader);
+        var inputCard = Theme.CreateCard(pad, cy, cardWidth, 92);
 
-        _mouseRadio    = Theme.CreateSegment("MOUSE",    innerPad,           28, 148, true,  Theme.AccentBlue);
-        _keyboardRadio = Theme.CreateSegment("KEYBOARD", innerPad + 148 + 8, 28, 148, false, Theme.AccentBlue);
+        _mouseRadio    = Theme.CreateSegment("Mouse",    innerPad,           10, 148, true,  Theme.AccentBlue);
+        _keyboardRadio = Theme.CreateSegment("Keyboard", innerPad + 148 + 8, 10, 148, false, Theme.AccentBlue);
         inputCard.Controls.Add(_mouseRadio);
         inputCard.Controls.Add(_keyboardRadio);
 
         // Mouse options sub-panel
         _mouseOptionsPanel = new Panel
         {
-            Location  = new Point(innerPad, 66),
-            Size      = new Size(304, 60),
-            BackColor = Color.Transparent,
+            Location  = new Point(innerPad, 50),
+            Size      = new Size(304, 34),
+            BackColor = Theme.BgPanel,
         };
-        var btnLabel = new Label { Text = "Button", Location = new Point(0, 6), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
+        var btnLabel = new Label { Text = "Button", Location = new Point(0, 6), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
         _mouseButtonCombo = Theme.CreateCombo(58, 2, 100);
         _mouseButtonCombo.Items.AddRange(new object[] { "Left", "Right", "Middle" });
         _mouseButtonCombo.SelectedIndex = 0;
 
-        var typeLabel = new Label { Text = "Type", Location = new Point(170, 6), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
+        var typeLabel = new Label { Text = "Type", Location = new Point(164, 6), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
         _mouseClickTypeCombo = Theme.CreateCombo(208, 2, 96);
         _mouseClickTypeCombo.Items.AddRange(new object[] { "Single", "Double" });
         _mouseClickTypeCombo.SelectedIndex = 0;
@@ -133,19 +91,19 @@ public partial class MainForm
         // Keyboard options sub-panel
         _keyboardOptionsPanel = new Panel
         {
-            Location  = new Point(innerPad, 66),
-            Size      = new Size(304, 60),
-            BackColor = Color.Transparent,
+            Location  = new Point(innerPad, 50),
+            Size      = new Size(304, 34),
+            BackColor = Theme.BgPanel,
             Visible   = false,
         };
-        var keyLabel = new Label { Text = "Key", Location = new Point(0, 6), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _keyCombo = Theme.CreateCombo(38, 2, 118);
+        var keyLabel = new Label { Text = "Key", Location = new Point(0, 6), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
+        _keyCombo = Theme.CreateCombo(32, 2, 104);
         foreach (var k in KeyRegistry.SimulationKeys.Keys) _keyCombo.Items.Add(k);
         _keyCombo.SelectedIndex = 0;
 
-        _keyCtrlCheck  = Theme.CreateCheckBox("Ctrl",  168, 6);
-        _keyShiftCheck = Theme.CreateCheckBox("Shift", 220, 6);
-        _keyAltCheck   = Theme.CreateCheckBox("Alt",   38,  34);
+        _keyCtrlCheck  = Theme.CreateCheckBox("Ctrl",  144, 6);
+        _keyShiftCheck = Theme.CreateCheckBox("Shift", 195, 6);
+        _keyAltCheck   = Theme.CreateCheckBox("Alt",   255, 6);
 
         _keyboardOptionsPanel.Controls.Add(keyLabel);
         _keyboardOptionsPanel.Controls.Add(_keyCombo);
@@ -160,50 +118,49 @@ public partial class MainForm
             _keyboardOptionsPanel.Visible = !_mouseRadio.Checked;
         };
         _clickerContainerPanel.Controls.Add(inputCard);
-        cy += inputCard.Height + 10;
+        cy += inputCard.Height + 8;
 
         // --- 2. Location Card ---
-        var locationCard = Theme.CreateCard(pad, cy, cardWidth, 126, Theme.AccentPurple);
-        var locHeader = Theme.CreateTagLabel("CLICK LOCATION", innerPad, 10, Theme.AccentPurple);
+        var locationCard = Theme.CreateCard(pad, cy, cardWidth, 110);
+        var locHeader = Theme.CreateTagLabel("CLICK LOCATION", innerPad, 10, Theme.AccentGreen);
         locationCard.Controls.Add(locHeader);
 
         _locationCursorRadio = new DarkRadioButton
         {
             Text      = "Cursor",
-            Location  = new Point(innerPad, 30),
+            Location  = new Point(innerPad + 122, 9),
             AutoSize  = true,
             Checked   = true,
             ForeColor = Theme.TextPrimary,
             Cursor    = Cursors.Hand,
             FlatStyle = FlatStyle.Flat,
-            Font      = new Font("Segoe UI", 8.5f),
+            Font      = Theme.BodyFont,
         };
         _locationFixedRadio = new DarkRadioButton
         {
             Text      = "Fixed (X, Y)",
-            Location  = new Point(innerPad + 80, 30),
+            Location  = new Point(innerPad + 204, 9),
             AutoSize  = true,
             ForeColor = Theme.TextPrimary,
             Cursor    = Cursors.Hand,
             FlatStyle = FlatStyle.Flat,
-            Font      = new Font("Segoe UI", 8.5f),
+            Font      = Theme.BodyFont,
         };
         locationCard.Controls.Add(_locationCursorRadio);
         locationCard.Controls.Add(_locationFixedRadio);
 
         _fixedLocationPanel = new Panel
         {
-            Location  = new Point(innerPad, 56),
+            Location  = new Point(innerPad, 33),
             Size      = new Size(304, 32),
-            BackColor = Color.Transparent,
+            BackColor = Theme.BgPanel,
             Visible   = false,
         };
-        var xLabel = new Label { Text = "X", Location = new Point(0, 5), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _fixedXNumeric = Theme.CreateNumeric(18, 2, 70, 0, min: 0, max: 10000, increment: 10);
-        var yLabel = new Label { Text = "Y", Location = new Point(96, 5), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _fixedYNumeric = Theme.CreateNumeric(114, 2, 70, 0, min: 0, max: 10000, increment: 10);
-        _pickCoordsButton = Theme.CreateButton("PICK", 196, 1, 100, Theme.BgCard, height: 26, isOutline: true);
-        _pickCoordsButton.Font = new Font("Segoe UI Semibold", 8f);
+        var xLabel = new Label { Text = "X", Location = new Point(0, 5), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
+        _fixedXNumeric = Theme.CreateNumeric(18, 2, 80, 0, min: 0, max: 10000, increment: 10);
+        var yLabel = new Label { Text = "Y", Location = new Point(104, 6), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
+        _fixedYNumeric = Theme.CreateNumeric(122, 2, 80, 0, min: 0, max: 10000, increment: 10);
+        _pickCoordsButton = Theme.CreateButton("Pick point", 210, 2, 94, Theme.BgCard, height: 28, isOutline: true);
         _pickCoordsButton.Click += (_, _) => PickFixedCoordinates();
 
         _fixedLocationPanel.Controls.Add(xLabel);
@@ -213,9 +170,19 @@ public partial class MainForm
         _fixedLocationPanel.Controls.Add(_pickCoordsButton);
         locationCard.Controls.Add(_fixedLocationPanel);
 
+        var cursorHint = new Label
+        {
+            Text = "Clicks follow your cursor as it moves.",
+            Bounds = _fixedLocationPanel.Bounds,
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Theme.TextMuted,
+            Font = Theme.BodyFont,
+        };
+        locationCard.Controls.Add(cursorHint);
+
         // Jitter row
-        _jitterCheck = Theme.CreateCheckBox("Position jitter (± px):", innerPad, 94);
-        _jitterNumeric = Theme.CreateNumeric(220, 92, 76, 5, min: 1, max: 100, increment: 1);
+        _jitterCheck = Theme.CreateCheckBox("Position jitter (± px)", innerPad, 74);
+        _jitterNumeric = Theme.CreateNumeric(224, 70, 92, 5, min: 1, max: 100, increment: 1);
         _jitterNumeric.Enabled = false;
         _jitterCheck.CheckedChanged += (_, _) => _jitterNumeric.Enabled = _jitterCheck.Checked;
 
@@ -225,37 +192,28 @@ public partial class MainForm
         _locationFixedRadio.CheckedChanged += (_, _) =>
         {
             _fixedLocationPanel.Visible = _locationFixedRadio.Checked;
+            cursorHint.Visible = !_locationFixedRadio.Checked;
         };
         _clickerContainerPanel.Controls.Add(locationCard);
-        cy += locationCard.Height + 10;
+        cy = locationCard.Bottom + 8;
 
         // --- 3. Interval Card ---
-        _intervalCard = Theme.CreateCard(pad, cy, cardWidth, 114, Theme.AccentGreen);
-        var intervalHeader = Theme.CreateTagLabel("INTERVAL", innerPad, 10, Theme.AccentGreen);
-        _intervalCard.Controls.Add(intervalHeader);
-
-        var intervalLabel = new Label
-        {
-            Text      = "Interval (ms)",
-            Location  = new Point(innerPad, 30),
-            AutoSize  = true,
-            ForeColor = Theme.TextMuted,
-            Font      = new Font("Segoe UI", 8.5f),
-        };
-        _intervalNumeric = Theme.CreateNumeric(110, 27, 86, 100, min: 1, max: 3_600_000, increment: 10);
-        _randomIntervalCheckBox = Theme.CreateCheckBox("Random", 212, 29);
+        _intervalCard = Theme.CreateCard(pad, cy, cardWidth, 86);
+        var intervalLabel = Theme.CreateTagLabel("Interval (ms)", innerPad, 14, Theme.TextPrimary);
+        _intervalNumeric = Theme.CreateNumeric(108, 10, 92, 100, min: 1, max: 3_600_000, increment: 10);
+        _randomIntervalCheckBox = Theme.CreateCheckBox("Random", 216, 14);
 
         _intervalRangePanel = new Panel
         {
-            Location  = new Point(innerPad, 64),
-            Size      = new Size(304, 36),
-            BackColor = Color.Transparent,
+            Location  = new Point(innerPad, 44),
+            Size      = new Size(304, 34),
+            BackColor = Theme.BgPanel,
             Visible   = false,
         };
-        var minLabel = new Label { Text = "Min", Location = new Point(0, 5), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _minimumIntervalNumeric = Theme.CreateNumeric(32, 2, 88, 100, min: 1, max: 3_600_000, increment: 10);
-        var maxLabel = new Label { Text = "Max", Location = new Point(130, 5), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _maximumIntervalNumeric = Theme.CreateNumeric(164, 2, 88, 300, min: 1, max: 3_600_000, increment: 10);
+        var minLabel = new Label { Text = "Min", Location = new Point(0, 5), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
+        _minimumIntervalNumeric = Theme.CreateNumeric(38, 2, 102, 100, min: 1, max: 3_600_000, increment: 10);
+        var maxLabel = new Label { Text = "Max", Location = new Point(158, 5), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
+        _maximumIntervalNumeric = Theme.CreateNumeric(202, 2, 102, 300, min: 1, max: 3_600_000, increment: 10);
 
         _minimumIntervalNumeric.ValueChanged += (_, _) =>
         {
@@ -275,11 +233,11 @@ public partial class MainForm
 
         var randomHint = new Label
         {
-            Text        = "High-res precision (~0.5 ms). Tick Random to vary delay.",
-            Location    = new Point(innerPad, 72),
+            Text        = "Select Random to vary the delay.",
+            Location    = new Point(innerPad, 51),
             AutoSize    = true,
             ForeColor   = Theme.TextMuted,
-            Font        = new Font("Segoe UI", 7.75f),
+            Font        = Theme.BodyFont,
             UseMnemonic = false,
         };
 
@@ -297,27 +255,27 @@ public partial class MainForm
         _intervalCard.Controls.Add(_intervalRangePanel);
         _intervalCard.Controls.Add(randomHint);
         _clickerContainerPanel.Controls.Add(_intervalCard);
-        cy += _intervalCard.Height + 10;
+        cy += _intervalCard.Height + 8;
 
         // --- 4. Limits & Timing Card ---
-        var optionsCard = Theme.CreateCard(pad, cy, cardWidth, 108, Theme.AccentOrange);
+        var optionsCard = Theme.CreateCard(pad, cy, cardWidth, 112);
         var limitsHeader = Theme.CreateTagLabel("LIMITS & TIMING", innerPad, 10, Theme.AccentOrange);
         optionsCard.Controls.Add(limitsHeader);
 
         var delayLabel = new Label
         {
             Text      = "Start delay (s)",
-            Location  = new Point(innerPad, 32),
+            Location  = new Point(innerPad, 41),
             AutoSize  = true,
             ForeColor = Theme.TextMuted,
-            Font      = new Font("Segoe UI", 8.5f),
+            Font      = Theme.BodyFont,
         };
-        _startDelayNumeric = Theme.CreateNumeric(110, 29, 86, 0, min: 0, max: 60, increment: 1);
-        _holdCheckBox      = Theme.CreateCheckBox("Hold", 212, 31);
+        _startDelayNumeric = Theme.CreateNumeric(108, 36, 92, 0, min: 0, max: 60, increment: 1);
+        _holdCheckBox      = Theme.CreateCheckBox("Hold", 216, 40);
 
-        _limitCheckBox  = Theme.CreateCheckBox("Stop after", innerPad, 72);
-        _limitNumeric   = Theme.CreateNumeric(110, 70, 86, 100, min: 1, max: 1_000_000, increment: 1);
-        _limitUnitCombo = Theme.CreateCombo(206, 69, 96);
+        _limitCheckBox  = Theme.CreateCheckBox("Stop after", innerPad, 76);
+        _limitNumeric   = Theme.CreateNumeric(108, 72, 92, 100, min: 1, max: 1_000_000, increment: 1);
+        _limitUnitCombo = Theme.CreateCombo(210, 72, 106);
         _limitUnitCombo.Items.AddRange(new object[] { "clicks", "seconds" });
         _limitUnitCombo.SelectedIndex = 0;
 
@@ -336,117 +294,57 @@ public partial class MainForm
         optionsCard.Controls.Add(_limitNumeric);
         optionsCard.Controls.Add(_limitUnitCombo);
         _clickerContainerPanel.Controls.Add(optionsCard);
-        cy += optionsCard.Height + 10;
-
-        // --- 5. Hotkeys & Safety Card ---
-        var hotkeysCard = Theme.CreateCard(pad, cy, cardWidth, 134, Theme.AccentYellow);
-        var hkMainHeader = Theme.CreateTagLabel("HOTKEYS & SAFETY", innerPad, 10, Theme.AccentYellow);
-        hotkeysCard.Controls.Add(hkMainHeader);
-
-        var hkToggleLabel = new Label { Text = "Toggle", Location = new Point(innerPad, 32), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _hotkeyStartCombo = Theme.CreateCombo(64, 28, 80);
-        foreach (var k in KeyRegistry.HotkeyChoices) _hotkeyStartCombo.Items.Add(k);
-        _hotkeyStartCombo.SelectedItem = "F6";
-
-        var hkStopLabel = new Label { Text = "Stop", Location = new Point(156, 32), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _hotkeyStopCombo = Theme.CreateCombo(196, 28, 80);
-        foreach (var k in KeyRegistry.HotkeyChoices) _hotkeyStopCombo.Items.Add(k);
-        _hotkeyStopCombo.SelectedItem = "F7";
-
-        _hotkeyStartCombo.SelectedIndexChanged += (_, _) => RegisterConfiguredHotkeys();
-        _hotkeyStopCombo.SelectedIndexChanged  += (_, _) => RegisterConfiguredHotkeys();
-
-        _alwaysOnTopCheck = Theme.CreateCheckBox("Always on top", innerPad, 68);
-        _alwaysOnTopCheck.CheckedChanged += (_, _) => TopMost = _alwaysOnTopCheck.Checked;
-
-        _pauseOnMoveCheck = Theme.CreateCheckBox("Pause on move", 156, 68);
-
-        _closeToTrayCheck = Theme.CreateCheckBox("Close / minimize to tray", innerPad, 98, isChecked: true);
-
-        hotkeysCard.Controls.Add(hkToggleLabel);
-        hotkeysCard.Controls.Add(_hotkeyStartCombo);
-        hotkeysCard.Controls.Add(hkStopLabel);
-        hotkeysCard.Controls.Add(_hotkeyStopCombo);
-        hotkeysCard.Controls.Add(_alwaysOnTopCheck);
-        hotkeysCard.Controls.Add(_pauseOnMoveCheck);
-        hotkeysCard.Controls.Add(_closeToTrayCheck);
-        _clickerContainerPanel.Controls.Add(hotkeysCard);
-        cy += hotkeysCard.Height + 14;
-
-        // --- Action Buttons ---
-        _startButton = Theme.CreateButton("▶  START", pad, cy, 160, Theme.AccentGreen, height: 42, isOutline: true);
-        _stopButton  = Theme.CreateButton("■  STOP",  pad + 168, cy, 160, Theme.Danger, height: 42);
-        _stopButton.Enabled = false;
-
-        _startButton.Click += (_, _) => StartClicking();
-        _stopButton.Click  += (_, _) => StopClicking();
-
-        _clickerContainerPanel.Controls.Add(_startButton);
-        _clickerContainerPanel.Controls.Add(_stopButton);
-        cy += _startButton.Height + 6;
-
-        _clickerContainerPanel.Height = cy;
         Controls.Add(_clickerContainerPanel);
 
         // =====================================================================
         // Container 2: TinyTask Macro View
         // =====================================================================
         int my = 0;
-        _macroContainerPanel = new Panel
-        {
-            Location  = new Point(0, contentStartY),
-            Size      = new Size(cardWidth + pad * 2, 500),
-            BackColor = Color.Transparent,
-            Visible   = false,
-        };
+        _macroContainerPanel = CreatePage();
 
         // --- Card 1: Record & Playback ---
-        var macroActionCard = Theme.CreateCard(pad, my, cardWidth, 126, Theme.Danger);
-        var recPlayHeader = Theme.CreateTagLabel("RECORD & PLAYBACK", innerPad, 10, Color.FromArgb(248, 113, 113));
+        var macroActionCard = Theme.CreateCard(pad, my, cardWidth, 146);
+        var recPlayHeader = Theme.CreateTagLabel("RECORDING", innerPad, 10, Color.FromArgb(248, 113, 113));
         macroActionCard.Controls.Add(recPlayHeader);
 
-        _macroRecButton  = Theme.CreateButton("⏺  RECORD (F8)", innerPad, 28, 148, Theme.Danger, height: 42, isOutline: true);
-        _macroPlayButton = Theme.CreateButton("▶  PLAY (F9)", innerPad + 148 + 8, 28, 148, Theme.AccentGreen, height: 42, isOutline: true);
-        _macroPlayButton.Enabled = false;
+        _macroRecButton  = Theme.CreateButton("Record macro", innerPad, 42, 304, Theme.Danger, height: 42, isOutline: true);
 
         _macroRecButton.Click  += (_, _) => ToggleMacroRecording();
-        _macroPlayButton.Click += (_, _) => ToggleMacroPlayback();
 
         macroActionCard.Controls.Add(_macroRecButton);
-        macroActionCard.Controls.Add(_macroPlayButton);
 
         _macroInfoLabel = new Label
         {
-            Text        = "NO MACRO RECORDED YET",
-            Location    = new Point(innerPad, 86),
-            Size        = new Size(220, 24),
+            AutoEllipsis = true,
+            Text        = "No macro recorded yet",
+            Location    = new Point(innerPad, 92),
+            Size        = new Size(220, 44),
             ForeColor   = Theme.TextTertiary,
             TextAlign   = ContentAlignment.MiddleLeft,
-            Font        = new Font("Segoe UI", 8.25f),
+            Font        = Theme.BodyFont,
             UseMnemonic = false,
         };
-        _macroClearButton = Theme.CreateButton("✕ CLEAR", cardWidth - innerPad - 68, 84, 68, Theme.BgCard, height: 26, isOutline: true);
-        _macroClearButton.Font = new Font("Segoe UI Semibold", 8f);
+        _macroClearButton = Theme.CreateButton("Clear", cardWidth - innerPad - 68, 99, 68, Theme.BgCard, height: 30, isOutline: true);
         _macroClearButton.Enabled = false;
         _macroClearButton.Click += (_, _) => ClearMacro();
 
         macroActionCard.Controls.Add(_macroInfoLabel);
         macroActionCard.Controls.Add(_macroClearButton);
         _macroContainerPanel.Controls.Add(macroActionCard);
-        my += macroActionCard.Height + 10;
+        my += macroActionCard.Height + 8;
 
         // --- Card 2: Playback Settings ---
-        var macroSettingsCard = Theme.CreateCard(pad, my, cardWidth, 112, Theme.AccentOrange);
+        var macroSettingsCard = Theme.CreateCard(pad, my, cardWidth, 138);
         var playSettingsHeader = Theme.CreateTagLabel("PLAYBACK SETTINGS", innerPad, 10, Theme.AccentOrange);
         macroSettingsCard.Controls.Add(playSettingsHeader);
 
-        var speedLabel = new Label { Text = "Speed", Location = new Point(innerPad, 32), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _macroSpeedCombo = Theme.CreateCombo(innerPad + 44, 28, 80);
+        var speedLabel = new Label { Text = "Speed", Location = new Point(innerPad, 48), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
+        _macroSpeedCombo = Theme.CreateCombo(114, 42, 202);
         _macroSpeedCombo.Items.AddRange(new object[] { "0.5x", "1.0x", "2.0x", "5.0x", "10.0x", "Max" });
         _macroSpeedCombo.SelectedIndex = 1;
 
-        var repeatLabel = new Label { Text = "Repeat", Location = new Point(innerPad + 140, 32), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _macroRepeatCombo = Theme.CreateCombo(innerPad + 186, 28, 118);
+        var repeatLabel = new Label { Text = "Repeat", Location = new Point(innerPad, 92), AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.BodyFont };
+        _macroRepeatCombo = Theme.CreateCombo(114, 86, 202);
         _macroRepeatCombo.Items.AddRange(new object[] { "1x", "2x", "3x", "5x", "10x", "Continuous" });
         _macroRepeatCombo.SelectedIndex = 0;
 
@@ -455,35 +353,30 @@ public partial class MainForm
         macroSettingsCard.Controls.Add(repeatLabel);
         macroSettingsCard.Controls.Add(_macroRepeatCombo);
 
-        _macroMouseMoveCheck   = Theme.CreateCheckBox("Record mouse moves", innerPad, 72, isChecked: true);
-        _macroPauseOnMoveCheck = Theme.CreateCheckBox("Pause on move", innerPad + 160, 72, isChecked: true);
-
-        macroSettingsCard.Controls.Add(_macroMouseMoveCheck);
-        macroSettingsCard.Controls.Add(_macroPauseOnMoveCheck);
         _macroContainerPanel.Controls.Add(macroSettingsCard);
-        my += macroSettingsCard.Height + 10;
 
+        my = macroSettingsCard.Bottom + 8;
         // --- Card 3: Macro File (Save / Load) ---
-        var macroFileCard = Theme.CreateCard(pad, my, cardWidth, 96, Theme.AccentBlue);
+        var macroFileCard = Theme.CreateCard(pad, my, cardWidth, 124);
         var fileHeader = Theme.CreateTagLabel("MACRO FILE", innerPad, 10, Theme.AccentBlue);
         macroFileCard.Controls.Add(fileHeader);
 
-        _macroLoadButton = Theme.CreateButton("📂  OPEN MACRO...", innerPad, 28, 148, Theme.BgCard, height: 32, isOutline: true);
-        _macroLoadButton.Font = new Font("Segoe UI Semibold", 8.25f);
+        _macroLoadButton = Theme.CreateButton("Open macro…", innerPad, 40, 148, Theme.BgCard, height: 32, isOutline: true);
         _macroLoadButton.Click += (_, _) => LoadMacroFromFile();
 
-        _macroSaveButton = Theme.CreateButton("💾  SAVE MACRO...", innerPad + 148 + 8, 28, 148, Theme.BgCard, height: 32, isOutline: true);
-        _macroSaveButton.Font = new Font("Segoe UI Semibold", 8.25f);
+        _macroSaveButton = Theme.CreateButton("Save macro…", innerPad + 148 + 8, 40, 148, Theme.BgCard, height: 32, isOutline: true);
         _macroSaveButton.Enabled = false;
         _macroSaveButton.Click += (_, _) => SaveMacroToFile();
 
         _macroFileLabel = new Label
         {
             Text        = "No file loaded",
-            Location    = new Point(innerPad, 68),
-            Size        = new Size(cardWidth - innerPad * 2, 18),
+            Location    = new Point(innerPad, 78),
+            Size        = new Size(cardWidth - innerPad * 2, 38),
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
             ForeColor   = Theme.TextMuted,
-            Font        = new Font("Segoe UI", 8f),
+            Font        = Theme.BodyFont,
             UseMnemonic = false,
         };
 
@@ -491,60 +384,90 @@ public partial class MainForm
         macroFileCard.Controls.Add(_macroSaveButton);
         macroFileCard.Controls.Add(_macroFileLabel);
         _macroContainerPanel.Controls.Add(macroFileCard);
-        my += macroFileCard.Height + 10;
-
-
-        // --- Card 4: Macro Hotkeys ---
-        var macroHotkeysCard = Theme.CreateCard(pad, my, cardWidth, 96, Theme.AccentPurple);
-        var hkHeader = Theme.CreateTagLabel("HOTKEYS", innerPad, 10, Theme.AccentPurple);
-        macroHotkeysCard.Controls.Add(hkHeader);
-
-        var hkRecLabel = new Label { Text = "Rec", Location = new Point(innerPad, 32), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _hotkeyRecCombo = Theme.CreateCombo(innerPad + 32, 28, 92);
-        foreach (var k in KeyRegistry.HotkeyChoices) _hotkeyRecCombo.Items.Add(k);
-        _hotkeyRecCombo.SelectedItem = "F8";
-        _hotkeyRecCombo.SelectedIndexChanged += (_, _) => { RegisterConfiguredHotkeys(); UpdateMacroButtonLabels(); };
-
-        var hkPlayLabel = new Label { Text = "Play", Location = new Point(innerPad + 136, 32), AutoSize = true, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f) };
-        _hotkeyPlayCombo = Theme.CreateCombo(innerPad + 172, 28, 92);
-        foreach (var k in KeyRegistry.HotkeyChoices) _hotkeyPlayCombo.Items.Add(k);
-        _hotkeyPlayCombo.SelectedItem = "F9";
-        _hotkeyPlayCombo.SelectedIndexChanged += (_, _) => { RegisterConfiguredHotkeys(); UpdateMacroButtonLabels(); };
-
-        var hkHintLabel = new Label
-        {
-            Text        = "F7 stops clicking, recording, or playback globally",
-            Location    = new Point(innerPad, 68),
-            AutoSize    = true,
-            ForeColor   = Theme.TextMuted,
-            Font        = new Font("Segoe UI", 7.75f),
-            UseMnemonic = false,
-        };
-
-        macroHotkeysCard.Controls.Add(hkRecLabel);
-        macroHotkeysCard.Controls.Add(_hotkeyRecCombo);
-        macroHotkeysCard.Controls.Add(hkPlayLabel);
-        macroHotkeysCard.Controls.Add(_hotkeyPlayCombo);
-        macroHotkeysCard.Controls.Add(hkHintLabel);
-        _macroContainerPanel.Controls.Add(macroHotkeysCard);
-        my += macroHotkeysCard.Height + 6;
-
-        _macroContainerPanel.Height = my;
         Controls.Add(_macroContainerPanel);
 
-        AddRoutinePanel(pad, innerPad, cardWidth, contentStartY);
+        AddRoutinePanel(pad, innerPad, cardWidth);
 
-        // --- Status Badge ---
+        AddSettingsPanel(pad, innerPad, cardWidth);
+
         _statusLabel = new StatusBadgeLabel
         {
-            Text      = "READY",
-            Location  = new Point(pad, contentStartY + _clickerContainerPanel.Height + 8),
-            Size      = new Size(cardWidth, 28),
+            Text      = "Ready",
+            Location  = new Point(pad, 0),
+            Size      = new Size(cardWidth, 44),
             ForeColor = Theme.TextMuted,
         };
         Controls.Add(_statusLabel);
+        _statusLabel.TextChanged += (_, _) => _settingsTip.SetToolTip(_statusLabel, _statusLabel.Text);
 
+        LayoutPages();
         SwitchTab(AppMode.AutoClicker);
+    }
+
+    private void AddSettingsPanel(int pad, int inset, int width)
+    {
+        _settingsPanel = CreatePage();
+        Controls.Add(_settingsPanel);
+
+        var shortcut = Theme.CreateCard(pad, 0, width, 112);
+        _keyLabel = Theme.CreateTagLabel("Global toggle", inset, 20, Theme.TextPrimary);
+        _hotkeyStartCombo = Theme.CreateCombo(width - inset - 112, 16, 112);
+        _hotkeyStartCombo.AccessibleName = "Global toggle key";
+        _hotkeyStartCombo.Items.AddRange(KeyRegistry.HotkeyChoices);
+        _hotkeyStartCombo.SelectedItem = "F6";
+        _hotkeyStartCombo.SelectedIndexChanged += (_, _) => { if (IsHandleCreated) RegisterConfiguredHotkeys(); };
+        shortcut.Controls.Add(_keyLabel);
+        shortcut.Controls.Add(_hotkeyStartCombo);
+        shortcut.Controls.Add(new Label
+        {
+            Text = "Press once to start the selected mode and again to stop it, even in another app.",
+            Location = new Point(inset, 56), Size = new Size(width - inset * 2, 48), ForeColor = Theme.TextMuted,
+            Font = Theme.BodyFont,
+        });
+        _settingsPanel.Controls.Add(shortcut);
+
+        var window = Theme.CreateCard(pad, shortcut.Bottom + 8, width, 130);
+        window.Controls.Add(Theme.CreateTagLabel("Window", inset, 14, Theme.TextPrimary));
+        _alwaysOnTopCheck = Theme.CreateCheckBox("Always on top", inset, 48);
+        _alwaysOnTopCheck.CheckedChanged += (_, _) => TopMost = _alwaysOnTopCheck.Checked;
+        _closeToTrayCheck = Theme.CreateCheckBox("Close or minimize to tray", inset, 86, isChecked: true);
+        window.Controls.Add(_alwaysOnTopCheck);
+        window.Controls.Add(_closeToTrayCheck);
+        _settingsPanel.Controls.Add(window);
+
+        var mouse = Theme.CreateCard(pad, window.Bottom + 8, width, 166);
+        mouse.Controls.Add(Theme.CreateTagLabel("Mouse movement", inset, 14, Theme.TextPrimary));
+        _pauseOnMoveCheck = Theme.CreateCheckBox("Pause clicker when the mouse moves", inset, 48);
+        _macroPauseOnMoveCheck = Theme.CreateCheckBox("Pause playback when the mouse moves", inset, 86, true);
+        _macroMouseMoveCheck = Theme.CreateCheckBox("Record mouse movement in macros", inset, 124, true);
+        mouse.Controls.Add(_pauseOnMoveCheck);
+        mouse.Controls.Add(_macroPauseOnMoveCheck);
+        mouse.Controls.Add(_macroMouseMoveCheck);
+        _settingsPanel.Controls.Add(mouse);
+    }
+
+    private static Panel CreatePage() => new()
+    {
+        Bounds = new Rectangle(0, PageTop, WindowWidth, PageHeight),
+        BackColor = Theme.BgBase,
+        Visible = false,
+    };
+
+    // All tabs share one viewport. Keep the status and toggle fixed even on short screens.
+    private void LayoutPages()
+    {
+        int footerHeight = _statusLabel.Height + _toggleButton.Height + 26;
+        int available = Screen.FromControl(this).WorkingArea.Height - (Height - ClientSize.Height) - 12;
+        int height = Math.Clamp(available - PageTop - footerHeight, 100, PageHeight);
+        int width = WindowWidth + (height < PageHeight ? SystemInformation.VerticalScrollBarWidth : 0);
+        foreach (var page in new[] { _clickerContainerPanel, _macroContainerPanel, _routineContainerPanel, _settingsPanel })
+        {
+            page.Size = new Size(width, height);
+            page.AutoScrollMinSize = new Size(0, PageHeight);
+        }
+        _statusLabel.Top = PageTop + height + 8;
+        _toggleButton.Top = _statusLabel.Bottom + 6;
+        ClientSize = new Size(width, PageTop + height + footerHeight);
     }
 
     private bool _isSwitchingTab;
@@ -555,8 +478,12 @@ public partial class MainForm
         _isSwitchingTab = true;
         try
         {
-            _currentMode = mode;
-            if (IsHandleCreated) RegisterConfiguredHotkeys();
+            // Settings edits the current mode without becoming a runnable action.
+            bool settings = mode == AppMode.Settings;
+            if (!settings) _currentMode = mode;
+            _settingsTab.Checked = settings;
+            _settingsPanel.Visible = settings;
+            RefreshToggle();
             bool isClicker = mode == AppMode.AutoClicker;
 
             _tabClickerRadio.Checked = isClicker;
@@ -566,17 +493,6 @@ public partial class MainForm
             _clickerContainerPanel.Visible = isClicker;
             _macroContainerPanel.Visible   = mode == AppMode.Macro;
             _routineContainerPanel.Visible = mode == AppMode.Routine;
-
-            int activeHeight = mode switch
-            {
-                AppMode.Macro   => _macroContainerPanel.Height,
-                AppMode.Routine => _routineContainerPanel.Height,
-                _               => _clickerContainerPanel.Height,
-            };
-            _statusLabel.Location = new Point(14, _clickerContainerPanel.Top + activeHeight + 8);
-            _statusLabel.BringToFront();
-
-            ClientSize = new Size(356, _statusLabel.Bottom + 14);
         }
         finally
         {

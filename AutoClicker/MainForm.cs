@@ -10,21 +10,17 @@ namespace AutoClicker;
 
 /// <summary>
 /// Main application window. Lets the user choose a mouse button or keyboard key,
-/// set a repeat interval, then start/stop auto-clicking via UI buttons or the
-/// global hotkeys F6 (Start) and F7 (Stop).
+/// set a repeat interval, then start or stop the selected mode with the global toggle.
 /// </summary>
 public partial class MainForm : Form
 {
     private const int HOTKEY_START_ID = 1;
-    private const int HOTKEY_STOP_ID  = 2;
-    private const int HOTKEY_REC_ID   = 3;
-    private const int HOTKEY_PLAY_ID  = 4;
 
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "AutoClicker", "settings.json");
 
-    public enum AppMode { AutoClicker, Macro, Routine }
+    public enum AppMode { AutoClicker, Macro, Routine, Settings }
     private AppMode _currentMode = AppMode.AutoClicker;
 
     #region UI Controls
@@ -74,19 +70,15 @@ public partial class MainForm : Form
 
     // Hotkeys & window settings card
     private ComboBox      _hotkeyStartCombo = null!;
-    private ComboBox      _hotkeyStopCombo = null!;
     private CheckBox      _alwaysOnTopCheck = null!;
     private CheckBox      _pauseOnMoveCheck = null!;
     private CheckBox      _closeToTrayCheck = null!;
 
     // Action buttons & status
-    private Button        _startButton = null!;
-    private Button        _stopButton = null!;
-    private Label         _statusLabel = null!;
+    private StatusBadgeLabel _statusLabel = null!;
 
     // Macro controls
     private Button        _macroRecButton = null!;
-    private Button        _macroPlayButton = null!;
     private Label         _macroInfoLabel = null!;
     private Button        _macroClearButton = null!;
     private ComboBox      _macroSpeedCombo = null!;
@@ -96,8 +88,6 @@ public partial class MainForm : Form
     private Button        _macroLoadButton = null!;
     private Button        _macroSaveButton = null!;
     private Label         _macroFileLabel = null!;
-    private ComboBox      _hotkeyRecCombo = null!;
-    private ComboBox      _hotkeyPlayCombo = null!;
 
     // Tray icon
     private NotifyIcon    _trayIcon = null!;
@@ -132,11 +122,10 @@ public partial class MainForm : Form
         MaximizeBox     = false;
         StartPosition   = FormStartPosition.CenterScreen;
 
-        Icon? appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        if (appIcon is not null) Icon = appIcon;
+        Icon = Theme.AppIcon;
 
         BuildUI();
-        BuildTrayIcon(appIcon);
+        BuildTrayIcon(Theme.AppIcon);
 
         _statusTimer.Tick += OnStatusTick;
 
@@ -159,80 +148,65 @@ public partial class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        int enabled = 1;
-        NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref enabled, sizeof(int));
+        Theme.ApplyTitleBar(Handle);
     }
 
     // -------------------------------------------------------------------------
     // Global Hotkeys
     // -------------------------------------------------------------------------
 
+    private Button _toggleButton = null!;
+    private Label _keyLabel = null!;
+    private bool _keyRegistered;
+    private string ToggleKey => _hotkeyStartCombo.SelectedItem?.ToString() ?? "F6";
+
     private void RegisterConfiguredHotkeys()
     {
         UnregisterHotkeys();
-
-        string startKeyName = _hotkeyStartCombo?.SelectedItem?.ToString() ?? "F6";
-        string stopKeyName  = _hotkeyStopCombo?.SelectedItem?.ToString()  ?? "F7";
-        string recKeyName   = _hotkeyRecCombo?.SelectedItem?.ToString()   ?? "F8";
-        string playKeyName  = _hotkeyPlayCombo?.SelectedItem?.ToString()  ?? "F9";
-
-        var registered = new HashSet<Keys>();
-
-        void Reg(int id, string name)
-        {
-            if (KeyRegistry.HotkeyKeys.TryGetValue(name, out var key) && registered.Add(key))
-                NativeMethods.RegisterHotKey(Handle, id, NativeMethods.MOD_NONE, (uint)key);
-        }
-
-        switch (_currentMode)
-        {
-            case AppMode.AutoClicker:
-                Reg(HOTKEY_START_ID, startKeyName);
-                Reg(HOTKEY_STOP_ID, stopKeyName);
-                break;
-            case AppMode.Macro:
-                Reg(HOTKEY_REC_ID, recKeyName);
-                Reg(HOTKEY_PLAY_ID, playKeyName);
-                break;
-            case AppMode.Routine:
-                Reg(HOTKEY_PLAY_ID, playKeyName);
-                Reg(HOTKEY_STOP_ID, stopKeyName);
-                break;
-        }
+        const uint noRepeat = 0x4000;
+        _keyRegistered = KeyRegistry.HotkeyKeys.TryGetValue(ToggleKey, out var key)
+            && NativeMethods.RegisterHotKey(Handle, HOTKEY_START_ID, noRepeat, (uint)key);
+        _keyLabel.Text = _keyRegistered ? "Global toggle" : "Key unavailable";
+        _keyLabel.ForeColor = _keyRegistered ? Theme.TextPrimary : Theme.AccentOrange;
+        RefreshToggle();
     }
 
-    private void UnregisterHotkeys()
-    {
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_START_ID);
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_STOP_ID);
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_REC_ID);
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_PLAY_ID);
-    }
+    private void UnregisterHotkeys() => NativeMethods.UnregisterHotKey(Handle, HOTKEY_START_ID);
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == NativeMethods.WM_HOTKEY)
-        {
-            switch (m.WParam.ToInt32())
-            {
-                case HOTKEY_START_ID:
-                    if (_currentMode == AppMode.AutoClicker)
-                    {
-                        if (_phase == Phase.Idle) StartClicking(); else StopClicking();
-                    }
-                    break;
-                case HOTKEY_STOP_ID:
-                    StopAll();
-                    break;
-                case HOTKEY_REC_ID:
-                    ToggleMacroRecording();
-                    break;
-                case HOTKEY_PLAY_ID:
-                    if (_currentMode == AppMode.Routine) ToggleRoutine(); else ToggleMacroPlayback();
-                    break;
-            }
-        }
+        if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_START_ID)
+            ToggleSelected();
         base.WndProc(ref m);
+    }
+
+    private bool Busy => _phase != Phase.Idle || _inputRecorder.IsRecording ||
+        _macroPlayer.IsPlaying || _routineRunner.IsRunning;
+
+    private void ToggleSelected()
+    {
+        if (Busy) StopAll();
+        else if (_currentMode == AppMode.Macro) StartMacroPlayback();
+        else if (_currentMode == AppMode.Routine) StartRoutine();
+        else StartClicking();
+    }
+
+    private void RefreshToggle()
+    {
+        bool busy = Busy;
+        _toggleButton.Text = _inputRecorder.IsRecording ? "Stop recording" :
+            _macroPlayer.IsPlaying ? "Stop playback" :
+            _routineRunner.IsRunning ? "Stop routine" :
+            _phase != Phase.Idle ? "Stop clicker" :
+            _currentMode == AppMode.Macro ? "Play macro" :
+            _currentMode == AppMode.Routine ? "Start routine" : "Start clicker";
+        if (_keyRegistered) _toggleButton.Text += $"  ·  {ToggleKey}";
+        _toggleButton.BackColor = _toggleButton.FlatAppearance.BorderColor = busy ? Theme.Danger : Theme.AccentGreen;
+        _toggleButton.ForeColor = busy ? Color.White : Theme.BgDeep;
+        _toggleButton.FlatAppearance.MouseOverBackColor = busy ? Theme.DangerHover : ControlPaint.Light(Theme.AccentGreen);
+        _toggleButton.FlatAppearance.MouseDownBackColor = busy ? Theme.DangerPress : ControlPaint.Dark(Theme.AccentGreen);
+        _hotkeyStartCombo.Enabled = !busy;
+        _macroRecButton.Enabled = !busy || _inputRecorder.IsRecording;
     }
 
     private void StopAll()
@@ -258,14 +232,13 @@ public partial class MainForm : Form
     {
         if (_phase != Phase.Idle) return;
 
-        _startButton.Enabled = false;
-        _stopButton.Enabled  = true;
         _clickCount          = 0;
 
         int delaySeconds = (int)_startDelayNumeric.Value;
         if (delaySeconds > 0)
         {
             _phase             = Phase.Countdown;
+            RefreshToggle();
             _countdownEndTicks = Environment.TickCount64 + delaySeconds * 1000L;
             _statusTimer.Start();
             UpdateStatus();
@@ -279,6 +252,7 @@ public partial class MainForm : Form
     private void BeginRunning()
     {
         _phase         = Phase.Running;
+        RefreshToggle();
         _runStartTicks = Environment.TickCount64;
 
         if (NativeMethods.GetCursorPos(out var pt))
@@ -308,19 +282,16 @@ public partial class MainForm : Form
 
         bool hadRun = _phase == Phase.Running;
         _phase               = Phase.Idle;
-        _startButton.Enabled = true;
-        _stopButton.Enabled  = false;
+        RefreshToggle();
 
-        string summary = hadRun && _clickCount > 0 ? $" � {_clickCount} CLICKS" : string.Empty;
+        string summary = hadRun && _clickCount > 0 ? $" · {_clickCount} clicks" : string.Empty;
         if (reason is not null)
         {
-            _statusLabel.Text      = $"PAUSED ({reason.ToUpperInvariant()}){summary}";
-            _statusLabel.ForeColor = Theme.AccentOrange;
+            _statusLabel.SetStatus(StatusKind.Paused, $"Paused ({reason}){summary}");
         }
         else
         {
-            _statusLabel.Text      = (finished ? "FINISHED" : "STOPPED") + summary;
-            _statusLabel.ForeColor = finished ? Theme.AccentBlue : Theme.TextMuted;
+            _statusLabel.SetStatus(finished ? StatusKind.Success : StatusKind.Idle, (finished ? "Finished" : "Stopped") + summary);
         }
     }
 
@@ -330,14 +301,12 @@ public partial class MainForm : Form
         {
             case Phase.Countdown:
                 long remainingMs = _countdownEndTicks - Environment.TickCount64;
-                _statusLabel.Text      = $"STARTING IN {Math.Max(1, (remainingMs + 999) / 1000)}S�";
-                _statusLabel.ForeColor = Theme.AccentOrange;
+                _statusLabel.SetStatus(StatusKind.Waiting, $"Starting in {Math.Max(1, (remainingMs + 999) / 1000)} s…");
                 break;
             case Phase.Running:
-                _statusLabel.Text = _releaseHeld is not null
-                    ? "HOLDING"
-                    : $"RUNNING � {_clickCount} CLICKS";
-                _statusLabel.ForeColor = Theme.AccentGreen;
+                _statusLabel.SetStatus(StatusKind.Running, _releaseHeld is not null
+                    ? "Holding"
+                    : $"Running · {_clickCount} clicks");
                 break;
         }
     }
@@ -348,9 +317,8 @@ public partial class MainForm : Form
         {
             long ms = _inputRecorder.CurrentDurationMs;
             int count = _inputRecorder.CurrentActionCount;
-            _statusLabel.Text = $"RECORDING � {count} ACTIONS ({ms / 1000.0:F1}S)";
-            _statusLabel.ForeColor = Theme.Danger;
-            _macroInfoLabel.Text = $"{count} ACTIONS RECORDED ({ms / 1000.0:F1}S)...";
+            _statusLabel.SetStatus(StatusKind.Recording, $"Recording · {count} actions ({ms / 1000.0:F1} s)");
+            _macroInfoLabel.Text = $"{count} actions recorded ({ms / 1000.0:F1} s)";
             return;
         }
 
@@ -488,27 +456,20 @@ public partial class MainForm : Form
         if (_macroPlayer.IsPlaying) StopMacroPlayback();
 
         var excluded = new List<Keys>();
-        string recHk  = _hotkeyRecCombo?.SelectedItem?.ToString()  ?? "F8";
-        string playHk = _hotkeyPlayCombo?.SelectedItem?.ToString() ?? "F9";
-        string stopHk = _hotkeyStopCombo?.SelectedItem?.ToString() ?? "F7";
-        if (KeyRegistry.HotkeyKeys.TryGetValue(recHk, out var k1)) excluded.Add(k1);
-        if (KeyRegistry.HotkeyKeys.TryGetValue(playHk, out var k2)) excluded.Add(k2);
-        if (KeyRegistry.HotkeyKeys.TryGetValue(stopHk, out var k3)) excluded.Add(k3);
+        if (KeyRegistry.HotkeyKeys.TryGetValue(ToggleKey, out var key)) excluded.Add(key);
 
         bool recMouseMove = _macroMouseMoveCheck?.Checked ?? true;
         _inputRecorder.Start(recMouseMove, excluded);
 
-        Theme.SetButtonActiveState(_macroRecButton, true, Theme.Danger,         $"■  STOP REC ({recHk})", $"⏺  RECORD ({recHk})");
-        _macroPlayButton.Enabled = false;
+        UpdateMacroButtonLabels();
 
-        _statusLabel.Text = "RECORDING MACRO...";
-        _statusLabel.ForeColor = Theme.Danger;
+        _statusLabel.SetStatus(StatusKind.Recording, "Recording macro…");
 
         _statusTimer.Start();
 
         if (WindowState == FormWindowState.Minimized || !Visible)
         {
-            _trayIcon.ShowBalloonTip(1000, "Reflex", $"Recording started. Press {recHk} or {stopHk} to stop.", ToolTipIcon.Info);
+            _trayIcon.ShowBalloonTip(1000, "Reflex", $"Recording started. Press {ToggleKey} to stop.", ToolTipIcon.Info);
         }
     }
 
@@ -517,31 +478,17 @@ public partial class MainForm : Form
         if (!_inputRecorder.IsRecording) return;
 
         _currentMacro = _inputRecorder.Stop();
+        _statusTimer.Stop();
 
         UpdateMacroButtonLabels();
-        _macroPlayButton.Enabled = _currentMacro.Actions.Count > 0;
 
         UpdateMacroInfo();
 
-        _statusLabel.Text = $"RECORDED {_currentMacro.Actions.Count} ACTIONS ({_currentMacro.TotalDurationMs / 1000.0:F1}S)";
-        _statusLabel.ForeColor = Theme.AccentBlue;
+        _statusLabel.SetStatus(StatusKind.Success, $"Recorded {_currentMacro.Actions.Count} actions ({_currentMacro.TotalDurationMs / 1000.0:F1} s)");
 
-        string recHk = _hotkeyRecCombo?.SelectedItem?.ToString() ?? "F8";
         if (WindowState == FormWindowState.Minimized || !Visible)
         {
             _trayIcon.ShowBalloonTip(1000, "Reflex", $"Recording finished: {_currentMacro.Actions.Count} actions.", ToolTipIcon.Info);
-        }
-    }
-
-    private void ToggleMacroPlayback()
-    {
-        if (_macroPlayer.IsPlaying)
-        {
-            StopMacroPlayback();
-        }
-        else
-        {
-            StartMacroPlayback();
         }
     }
 
@@ -561,20 +508,17 @@ public partial class MainForm : Form
         int repeat   = ParseRepeatCount(_macroRepeatCombo?.SelectedItem?.ToString());
         bool pauseOnMove = _macroPauseOnMoveCheck?.Checked ?? true;
 
-        string playHk = _hotkeyPlayCombo?.SelectedItem?.ToString() ?? "F9";
-        Theme.SetButtonActiveState(_macroPlayButton, true, Theme.AccentGreen, $"■  STOP PLAY ({playHk})", $"▶  PLAY ({playHk})");
         _macroRecButton.Enabled = false;
 
-        _statusLabel.Text = "PLAYING MACRO...";
-        _statusLabel.ForeColor = Theme.AccentGreen;
+        _statusLabel.SetStatus(StatusKind.Running, "Playing macro…");
 
-        string stopHk = _hotkeyStopCombo?.SelectedItem?.ToString() ?? "F7";
         if (WindowState == FormWindowState.Minimized || !Visible)
         {
-            _trayIcon.ShowBalloonTip(1000, "Reflex", $"Playback started. Press {playHk} or {stopHk} to stop.", ToolTipIcon.Info);
+            _trayIcon.ShowBalloonTip(1000, "Reflex", $"Playback started. Press {ToggleKey} to stop.", ToolTipIcon.Info);
         }
 
         _macroPlayer.Play(_currentMacro, speed, repeat, pauseOnMove);
+        RefreshToggle();
     }
 
     private void StopMacroPlayback(string? reason = null)
@@ -596,11 +540,7 @@ public partial class MainForm : Form
             BeginInvoke(new Action(() =>
             {
                 if (!_macroPlayer.IsPlaying) return;
-                string loopStr = _macroRepeatCombo?.SelectedItem?.ToString() == "Continuous"
-                    ? $"LOOP {loop}"
-                    : $"LOOP {loop}";
-                _statusLabel.Text = $"PLAYING � {loopStr} ({current}/{total})";
-                _statusLabel.ForeColor = Theme.AccentGreen;
+                _statusLabel.SetStatus(StatusKind.Running, $"Playing · Loop {loop} ({current}/{total})");
             }));
         }
         catch
@@ -621,18 +561,15 @@ public partial class MainForm : Form
 
                 if (reason == "mouse moved")
                 {
-                    _statusLabel.Text = "PLAYBACK PAUSED (MOUSE MOVED)";
-                    _statusLabel.ForeColor = Theme.AccentOrange;
+                    _statusLabel.SetStatus(StatusKind.Paused, "Playback paused (mouse moved)");
                 }
                 else if (completed)
                 {
-                    _statusLabel.Text = "PLAYBACK FINISHED";
-                    _statusLabel.ForeColor = Theme.AccentBlue;
+                    _statusLabel.SetStatus(StatusKind.Success, "Playback finished");
                 }
                 else
                 {
-                    _statusLabel.Text = "PLAYBACK STOPPED";
-                    _statusLabel.ForeColor = Theme.TextMuted;
+                    _statusLabel.SetStatus(StatusKind.Idle, "Playback stopped");
                 }
             }));
         }
@@ -650,8 +587,7 @@ public partial class MainForm : Form
         _lastLoadedMacroPath = null;
         _macroFileLabel.Text = "No file loaded";
         UpdateMacroInfo();
-        _statusLabel.Text = "MACRO CLEARED";
-        _statusLabel.ForeColor = Theme.TextMuted;
+        _statusLabel.SetStatus(StatusKind.Idle, "Macro cleared");
     }
 
     private void LoadMacroFromFile()
@@ -673,8 +609,7 @@ public partial class MainForm : Form
                     _lastLoadedMacroPath = ofd.FileName;
                     _macroFileLabel.Text = Path.GetFileName(ofd.FileName);
                     UpdateMacroInfo();
-                    _statusLabel.Text = $"LOADED {_currentMacro.Actions.Count} ACTIONS ({_currentMacro.TotalDurationMs / 1000.0:F1}S)";
-                    _statusLabel.ForeColor = Theme.AccentBlue;
+                    _statusLabel.SetStatus(StatusKind.Success, $"Loaded {_currentMacro.Actions.Count} actions ({_currentMacro.TotalDurationMs / 1000.0:F1} s)");
                 }
                 else
                 {
@@ -710,8 +645,7 @@ public partial class MainForm : Form
                 File.WriteAllText(sfd.FileName, json);
                 _lastLoadedMacroPath = sfd.FileName;
                 _macroFileLabel.Text = Path.GetFileName(sfd.FileName);
-                _statusLabel.Text = "MACRO SAVED";
-                _statusLabel.ForeColor = Theme.AccentBlue;
+                _statusLabel.SetStatus(StatusKind.Success, "Macro saved");
             }
             catch (Exception ex)
             {
@@ -722,34 +656,24 @@ public partial class MainForm : Form
 
     private void UpdateMacroButtonLabels()
     {
-        string recHk  = _hotkeyRecCombo?.SelectedItem?.ToString()  ?? "F8";
-        string playHk = _hotkeyPlayCombo?.SelectedItem?.ToString() ?? "F9";
-        if (_macroRecButton != null && !_inputRecorder.IsRecording)
-        {
-            Theme.SetButtonActiveState(_macroRecButton, false, Theme.Danger, $"■  STOP ({recHk})", $"⏺  RECORD ({recHk})");
-        }
-        if (_macroPlayButton != null && !_macroPlayer.IsPlaying)
-        {
-            Theme.SetButtonActiveState(_macroPlayButton, false, Theme.AccentGreen, $"■  STOP ({playHk})", $"▶  PLAY ({playHk})");
-            _macroPlayButton.Enabled = _currentMacro != null && _currentMacro.Actions.Count > 0;
-        }
+        RefreshToggle();
+        Theme.SetButtonActiveState(_macroRecButton, _inputRecorder.IsRecording, Theme.Danger,
+            "Stop recording", "Record macro", idleOutline: false);
     }
 
     private void UpdateMacroInfo()
     {
         if (_currentMacro == null || _currentMacro.Actions.Count == 0)
         {
-            _macroInfoLabel.Text      = "NO MACRO RECORDED YET";
+            _macroInfoLabel.Text      = "No macro recorded yet";
             _macroInfoLabel.ForeColor = Theme.TextMuted;
-            _macroPlayButton.Enabled  = false;
             _macroSaveButton.Enabled  = false;
             _macroClearButton.Enabled = false;
         }
         else
         {
-            _macroInfoLabel.Text      = _currentMacro.Summary.ToUpperInvariant();
+            _macroInfoLabel.Text      = _currentMacro.Summary.Replace(" · ", Environment.NewLine);
             _macroInfoLabel.ForeColor = Theme.TextPrimary;
-            _macroPlayButton.Enabled  = !_macroPlayer.IsPlaying && !_inputRecorder.IsRecording;
             _macroSaveButton.Enabled  = true;
             _macroClearButton.Enabled = true;
             UpdateMacroButtonLabels();
