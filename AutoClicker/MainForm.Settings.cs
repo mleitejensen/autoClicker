@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.IO;
 using System.Text.Json;
 using System.Windows.Forms;
@@ -16,6 +17,17 @@ public partial class MainForm
         if (index >= 0) combo.SelectedIndex = index;
     }
 
+    private void RestoreWindowLocation(Point saved)
+    {
+        // The old monitor may have disappeared or its available space may have changed.
+        var area = Screen.FromRectangle(new Rectangle(saved, Size)).WorkingArea;
+        LayoutPages(area);
+        StartPosition = FormStartPosition.Manual;
+        Location = new Point(
+            Math.Clamp(saved.X, area.Left, Math.Max(area.Left, area.Right - Width)),
+            Math.Clamp(saved.Y, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+    }
+
     private void LoadSettings()
     {
         try
@@ -23,6 +35,8 @@ public partial class MainForm
             if (!File.Exists(SettingsPath)) return;
             var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath));
             if (s is null) return;
+
+            if (s.WindowLocation is { } saved) RestoreWindowLocation(saved);
 
             Select(_mouseButtonCombo, s.MouseButton);
             Select(_mouseClickTypeCombo, s.MouseClickType);
@@ -131,6 +145,7 @@ public partial class MainForm
                 HotkeyStartKey    = _hotkeyStartCombo.SelectedItem?.ToString() ?? "F6",
 
                 AlwaysOnTop       = _alwaysOnTopCheck.Checked,
+                WindowLocation    = WindowState == FormWindowState.Normal ? Location : RestoreBounds.Location,
                 PauseOnMouseMove  = _pauseOnMoveCheck.Checked,
                 CloseToTray       = _closeToTrayCheck.Checked,
 

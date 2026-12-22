@@ -217,7 +217,7 @@ public sealed class RoutineRunner : IDisposable
                             {
                                 var r = WaitFor(step, bars, tolerance, token, out error);
                                 if (r == Outcome.Failed) return;
-                                if (r == Outcome.Bail) next = Math.Clamp(step.BailJumpTo, 1, steps.Count) - 1;
+                                if (r == Outcome.Bail) { BarLog.Note($"step {i + 1} ({step.Describe()}) bailed out -> step {step.BailJumpTo}"); next = Math.Clamp(step.BailJumpTo, 1, steps.Count) - 1; }
                             }
                             break;
 
@@ -225,12 +225,12 @@ public sealed class RoutineRunner : IDisposable
                             {
                                 var r = HoldUntil(step, bars, tolerance, token, out error);
                                 if (r == Outcome.Failed) return;
-                                if (r == Outcome.Bail) next = Math.Clamp(step.BailJumpTo, 1, steps.Count) - 1;
+                                if (r == Outcome.Bail) { BarLog.Note($"step {i + 1} ({step.Describe()}) bailed out -> step {step.BailJumpTo}"); next = Math.Clamp(step.BailJumpTo, 1, steps.Count) - 1; }
                             }
                             break;
 
                         case RoutineStepType.RunMacro:
-                            if (!RunMacro(step, macroLoader, token, out error)) return;
+                            if (!RunMacro(step, macroLoader, token, text => StepChanged?.Invoke(i, steps.Count, loop, text), out error)) return;
                             break;
 
                         case RoutineStepType.PressKey:
@@ -256,6 +256,7 @@ public sealed class RoutineRunner : IDisposable
                         case RoutineStepType.JumpIf:
                             if (Check(step, bars, tolerance, out error))
                             {
+                                BarLog.Note($"step {i + 1} ({step.Describe()}) condition true -> jumping to step {step.JumpTo}");
                                 next = Math.Clamp(step.JumpTo, 1, steps.Count) - 1;
                                 // Prevents a tight loop from hammering the screen capture
                                 Sleep(100, token);
@@ -642,16 +643,44 @@ public sealed class RoutineRunner : IDisposable
     {
         public double X, Y;                               // ring (= ball) centre in screen pixels
         public double Radius;                             // the ball's radius; 0 until it is known
-        public double MaxRing;                            // the largest ring radius seen: the ring only shrinks
+        public double MaxRing;                            // largest radius seen, including the opening animation
+        public double FirstRing;                          // the ring's size when it was first spotted (for the log)
         public double Thickness;                          // ring thickness in pixels
         public readonly List<double> RadiusEstimates = new();
-        public readonly List<(long T, double R)> Samples = new();
+        public readonly RingMotion Motion = new();
+        public IReadOnlyList<(long T, double R)> Samples => Motion.Samples;
         public long Born, LastSeen;
-        public bool CursorThere;
     }
 
     // Where the ring should be, in ball radii, when the click is due: the ring's outer edge has reached the ball's edge
     private const double RingTargetRatio = 1.0;
+
+    /// <summary>
+    /// What a ring game run learned about the game (ball size, ring speed), kept for the next run in the same area with
+    /// the same ring colours, so the first balls of a run can be timed properly too.
+    /// </summary>
+    private static class RingMemory
+    {
+        private static string _key = "";
+        public static double BallRadius { get; private set; }
+        public static double Speed { get; private set; }
+        public static double SpawnRadius { get; set; }
+
+        public static void Begin(string key)
+        {
+            if (key == _key) return;
+            _key = key;
+            BallRadius = 0;
+            Speed = 0;
+            SpawnRadius = 0;
+        }
+
+        public static void Learned(double? radius, double? speed)
+        {
+            if (radius is { } r) BallRadius = r;
+            if (speed is { } s) Speed = s;
+        }
+    }
 
     /// <summary>
     /// Ring minigame: balls appear with a ring that closes onto them, and each ball has to be clicked as the ring
@@ -667,8 +696,10 @@ public sealed class RoutineRunner : IDisposable
         if (step.RingColorsArgb.Count == 0) { error = "Ring step has no ring color"; return false; }
 
         var ringColors = step.RingColorsArgb.Select(Color.FromArgb).ToList();
+        var palette = new RingGameReader.Palette(ringColors);
         var region = step.ZoneRegion;
         var screen = System.Windows.Forms.SystemInformation.VirtualScreen;
+        RingMemory.Begin($"{region}|{string.Join(",", step.RingColorsArgb)}");
 
         string logPath = Path.Combine(Path.GetTempPath(), "reflex-rings", "log.txt");
         void Log(string line) { try { File.AppendAllText(logPath, $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}"); } catch { } }
@@ -682,128 +713,154 @@ public sealed class RoutineRunner : IDisposable
 
         long deadline = step.TimeoutSeconds > 0 ? Environment.TickCount64 + step.TimeoutSeconds * 1000L : long.MaxValue;
         var tracks = new List<RingTrack>();
-        var recent = new List<(double X, double Y, long Until)>();   // balls just clicked: ignored while they fade out
+        RingTrack? cursorTarget = null;
+        var recent = new List<(double X, double Y, double Radius, long Until)>();
         var clickedRadii = new List<double>();                        // ball radius at each click, to learn the (constant) ball size
-        var afterClick = new List<(double X, double Y, double Radius, double MaxRing, long At)>();   // clicks to check a moment later
-        int checkBudget = 20;                                                                          // how many clicks get that check (it is only a diagnostic)
-        long lastScan = 0, lastSeenAny = 0, lastReport = 0;
+        var afterClick = new List<(double X, double Y, double Radius, double MaxRing, long At)>();   // every click is checked shortly afterwards
+        long lastSeenAny = 0, lastReport = 0;
         bool everSeen = false;
         int clicks = 0;
 
         // The ball's radius: fixed by the step, else the one learned from earlier balls (they are all the same size), else
-        // the median of the edges measured inside this ball's ring so far
-        double? LearnedRadius() => clickedRadii.Count >= 3 ? clickedRadii.OrderBy(v => v).ElementAt(clickedRadii.Count / 2) : null;
+        // the median of the edges measured inside this ball's ring so far. A value is only trusted once at least three
+        // readings agree, so a couple of misreads can't set it.
+        static double? Consensus(List<double> values, double tolerance, int minimum = 2)
+        {
+            double? best = null;
+            int bestCount = 0;
+            foreach (var v in values)
+            {
+                var near = values.Where(x => Math.Abs(x - v) <= v * tolerance).OrderBy(x => x).ToList();
+                if (near.Count > bestCount) { bestCount = near.Count; best = near[near.Count / 2]; }
+            }
+            return bestCount >= minimum ? best : null;
+        }
 
-        void UpdateBallRadius(RingTrack t, Bitmap image, double cx, double cy, double ringInner)
+        double? learnedRadius = null;
+
+        // Takes a measured ball radius for a ring, unless the radius is already known from the step or earlier balls
+        void AcceptBallRadius(RingTrack t, double? est)
         {
             if (step.BallRadiusPx > 0) { t.Radius = step.BallRadiusPx; return; }
-            if (LearnedRadius() is { } learned) { t.Radius = learned; return; }
-            if (t.RadiusEstimates.Count >= 8) return;
-            if (RingGameReader.EstimateBallRadius(image, cx, cy, ringInner) is not { } est) return;
+            if (learnedRadius is { } learned) { t.Radius = learned; return; }
 
-            // The ring starts well outside the ball, so an "edge" nearly as big as the ring is something else in the scene
-            if (est < 12 || est > t.MaxRing * 0.85) return;
-
-            t.RadiusEstimates.Add(est);
-            t.Radius = t.RadiusEstimates.OrderBy(v => v).ElementAt(t.RadiusEstimates.Count / 2);
-        }
-
-        // Ring closing speed (px/ms) learned from earlier balls: the game's speed is constant, so it makes timing both
-        // possible from a single reading (a ring found late) and far less noisy than a fit through a few readings
-        var speeds = new List<double>();
-        double? LearnedSpeed() => speeds.Count >= 3 ? speeds.OrderBy(v => v).ElementAt(speeds.Count / 2) : null;
-
-        // Speed of one ball's ring from all its readings, or null when there are too few to trust
-        double? MeasuredSpeed(RingTrack t)
-        {
-            if (t.Samples.Count < 5 || t.Samples[^1].T - t.Samples[0].T < 80) return null;
-            double meanT = t.Samples.Average(s => (double)s.T), meanR = t.Samples.Average(s => s.R);
-            double den = t.Samples.Sum(s => (s.T - meanT) * (s.T - meanT));
-            if (den <= 0) return null;
-            double speed = -t.Samples.Sum(s => (s.T - meanT) * (s.R - meanR)) / den;
-            return speed is > 0.03 and < 1.0 ? speed : null;
-        }
-
-        // Milliseconds until the ring reaches the target size
-        double? MsToHit(RingTrack t, long now)
-        {
-            if (t.Radius <= 0) return null;
-            var recentSamples = t.Samples.Where(s => now - s.T <= 250).ToList();
-            if (recentSamples.Count == 0) return null;
-            double target = t.Radius * RingTargetRatio;
-
-            if (LearnedSpeed() is { } speed)
+            // What an earlier run learned (same area and ring colours): lets the first balls of a run be clicked too
+            double earlier = RingMemory.BallRadius;
+            if (est is { } e && e >= 12 && e <= t.MaxRing * 0.85 && t.RadiusEstimates.Count < 12
+                && !(earlier > 0 && Math.Abs(e - earlier) > earlier * 0.25))   // far from the earlier value: a misread
             {
-                // Known speed: every reading says where the ring is now; average them
-                double ringNow = recentSamples.Average(s => s.R - speed * (now - s.T));
-                return (ringNow - target) / speed;
+                t.RadiusEstimates.Add(e);
+                if (Consensus(t.RadiusEstimates, 0.07, 3) is { } stable) t.Radius = stable;
             }
-
-            // Speed not known yet: fit a straight line through the recent readings
-            if (recentSamples.Count < 3 || recentSamples[^1].T - recentSamples[0].T < 25) return null;
-            double meanT = recentSamples.Average(s => (double)s.T), meanR = recentSamples.Average(s => s.R);
-            double num = recentSamples.Sum(s => (s.T - meanT) * (s.R - meanR));
-            double den = recentSamples.Sum(s => (s.T - meanT) * (s.T - meanT));
-            if (den <= 0) return null;
-
-            double slope = num / den;                       // pixels per millisecond (negative while closing)
-            if (slope > -0.02) return null;                  // not closing (or too slow to trust)
-            double fitted = meanR + slope * (now - meanT);
-            return (fitted - target) / -slope;
+            if (t.Radius <= 0 && earlier > 0) t.Radius = earlier;
         }
+
+        // The ball grows with the ring on entry. Discard measurements from that
+        // animation before learning the final ball size and closing speed.
+        void Opening(RingTrack t, double radius, long now)
+        {
+            if (radius <= t.MaxRing + 3 || now - t.Born > 250) return;
+            t.Motion.Reset();
+            t.RadiusEstimates.Clear();
+            t.MaxRing = radius;
+            t.Radius = 0;
+            AcceptBallRadius(t, null);
+        }
+
+        var speeds = new List<double>();
+        double? learnedSpeed = RingMemory.Speed > 0 ? RingMemory.Speed : null;
+
+        // New rings come from a scanner running on its own thread: spotting a ball must never wait for the clicking below
+        using var scanner = new RingScanner(region, ringColors) { SpawnRadius = RingMemory.SpawnRadius };
+        long lastScanLog = 0;
+        double largestFirstSighting = RingMemory.SpawnRadius;
+        int lateSaves = 0;
 
         while (!token.IsCancellationRequested)
         {
             long now = Environment.TickCount64;
             if (now >= deadline) return true;
 
-            // Look for new rings, unless one is about to close: a full scan is slow and could make us miss the click
-            bool urgent = tracks.Any(t => MsToHit(t, now) is < 350);
-            if (!urgent && now - lastScan >= 120)
+            if (scanner.TryTake(out var found))
             {
-                lastScan = now;
-                using var frame = ScreenKeyReader.Capture(region);
                 recent.RemoveAll(r => r.Until < now);
-                foreach (var ring in RingGameReader.FindRings(frame, ringColors))
+                foreach (var f in found)
                 {
+                    var ring = f.Ring;
+
                     // Once the ball size is known, a ring that is already smaller than a ball can't be a real one
-                    var knownRadius = step.BallRadiusPx > 0 ? step.BallRadiusPx : LearnedRadius();
+                    var knownRadius = step.BallRadiusPx > 0 ? step.BallRadiusPx : learnedRadius;
                     if (knownRadius is { } kr && ring.OuterRadius < kr * 0.95) continue;
 
                     double sx = region.X + ring.X, sy = region.Y + ring.Y;
-                    if (recent.Any(r => Math.Abs(r.X - sx) < ring.OuterRadius && Math.Abs(r.Y - sy) < ring.OuterRadius)) continue;
+                    // Only suppress the fading ball itself. A new ring can overlap its neighbour.
+                    if (recent.Any(r => Math.Abs(r.X - sx) < r.Radius && Math.Abs(r.Y - sy) < r.Radius)) continue;
 
                     var known = tracks.FirstOrDefault(t => Math.Abs(t.X - sx) < Math.Max(15, t.MaxRing * 0.3) && Math.Abs(t.Y - sy) < Math.Max(15, t.MaxRing * 0.3));
-                    if (known != null) { known.LastSeen = now; continue; }
+                    if (known != null)
+                    {
+                        Opening(known, ring.OuterRadius, now);
+                        continue;
+                    }
 
-                    var track = new RingTrack { X = sx, Y = sy, MaxRing = ring.OuterRadius, Thickness = ring.Thickness, Born = now, LastSeen = now };
-                    UpdateBallRadius(track, frame, ring.X, ring.Y, ring.OuterRadius - ring.Thickness);
+                    var track = new RingTrack { X = sx, Y = sy, MaxRing = ring.OuterRadius, FirstRing = ring.OuterRadius, Thickness = ring.Thickness, Born = now, LastSeen = now };
+                    AcceptBallRadius(track, f.BallRadius);
                     tracks.Add(track);
-                    Log($"new ring at ({sx:F0},{sy:F0}) outer radius {ring.OuterRadius:F1}, thickness {ring.Thickness:F1}, ball radius {(track.Radius > 0 ? track.Radius.ToString("F1") : "unknown")}");
+
+                    // A small first sighting can be a late detection or the start of the opening animation.
+                    bool late = largestFirstSighting > 0 && ring.OuterRadius < largestFirstSighting * 0.8;
+                    if (ring.OuterRadius <= 200 && ring.OuterRadius > largestFirstSighting)
+                    {
+                        largestFirstSighting = ring.OuterRadius;
+                        scanner.SpawnRadius = largestFirstSighting;
+                        RingMemory.SpawnRadius = largestFirstSighting;
+                    }
+                    string lateText = "";
+                    if (late && lateSaves < 8)
+                    {
+                        lateSaves++;
+                        string file = $"late-{DateTime.Now:HHmmss}-{lateSaves}.png";
+                        scanner.SaveLastFrame(Path.Combine(Path.GetDirectoryName(logPath)!, file));
+                        lateText = $" LATE (saved {file}, ring {ring.OuterRadius:F0} vs the usual start around {largestFirstSighting:F0})";
+                    }
+                    Log($"new ring at ({sx:F0},{sy:F0}) outer radius {ring.OuterRadius:F1}, thickness {ring.Thickness:F1}, ball radius {(track.Radius > 0 ? track.Radius.ToString("F1") : "unknown")}{lateText}");
                 }
+            }
+
+            if (now - lastScanLog >= 10000)
+            {
+                lastScanLog = now;
+                Log($"scanner: {scanner.AverageScanMs:F0}ms per scan");
             }
 
             // Measure the ring around every tracked ball
             foreach (var t in tracks)
             {
-                int half = (int)Math.Min(t.MaxRing + 8, 450);
+                bool opening = now - t.Born <= 250 && (t.Samples.Count == 0 || t.Samples[^1].R >= t.MaxRing - 3);
+                double windowMax = Math.Min(450, opening ? t.MaxRing * 1.75 : t.MaxRing + 4);
+                int half = (int)Math.Ceiling(windowMax * 1.16) + 3; // include background beyond the outer edge
                 var rect = Rectangle.Intersect(new Rectangle((int)(t.X - half), (int)(t.Y - half), half * 2, half * 2), screen);
                 if (rect.Width < 10 || rect.Height < 10) continue;
 
+                long captured = Environment.TickCount64;
                 using var window = ScreenKeyReader.Capture(rect);
+                using var frame = new RingGameReader.Frame(window);
                 double cx = t.X - rect.X, cy = t.Y - rect.Y;
-                double start = t.Radius > 0 ? t.Radius + 2 : t.MaxRing * 0.35;
-                var ring = RingGameReader.MeasureRing(window, cx, cy, start, Math.Min(half, Math.Min(rect.Width, rect.Height) / 2.0 - 1), ringColors);
+                double lastR = t.Samples.Count > 0 ? t.Samples[^1].R : t.MaxRing;
+                double floor = t.Radius > 0 ? t.Radius * 0.9 : t.MaxRing * 0.30;
+                var ring = RingGameReader.MeasureRing(frame, palette, cx, cy, Math.Max(floor, lastR - 22), Math.Min(windowMax, lastR + 5))
+                        ?? RingGameReader.MeasureRing(frame, palette, cx, cy, floor, windowMax);
                 if (ring is not { } r) continue;
+                if (opening) Opening(t, r.OuterRadius, captured);
+                if (!t.Motion.Add(captured, r.OuterRadius, learnedSpeed)) continue;
 
-                t.Samples.Add((Environment.TickCount64, r.OuterRadius));
-                if (t.Samples.Count > 16) t.Samples.RemoveAt(0);
                 t.Thickness = r.Thickness;
-                t.LastSeen = Environment.TickCount64;
-
-                // While the ring is still well outside the ball its inside is clear, so measure the ball again
-                if (step.BallRadiusPx <= 0 && (t.Radius <= 0 || r.OuterRadius - r.Thickness > t.Radius * 1.5))
-                    UpdateBallRadius(t, window, cx, cy, r.OuterRadius - r.Thickness);
+                t.LastSeen = captured;
+                double inner = r.OuterRadius - r.Thickness;
+                if (step.BallRadiusPx <= 0 && learnedRadius == null && t.RadiusEstimates.Count < 12 &&
+                    (t.Radius <= 0 || inner > t.Radius * 1.5))
+                    AcceptBallRadius(t, RingGameReader.EstimateBallRadius(frame, cx, cy, inner));
+                else if (learnedRadius != null) AcceptBallRadius(t, null);
             }
 
             // Diagnostic: did the click register? The ball and its ring normally vanish right away, so a ring that is
@@ -829,29 +886,49 @@ public sealed class RoutineRunner : IDisposable
             double soonestMs = double.MaxValue;
             foreach (var t in tracks)
             {
-                double? ms = MsToHit(t, now);
-                if (ms is null) continue;
+                double? ms = t.Motion.MsToHit(now, t.Radius * RingTargetRatio, learnedSpeed);
+                if (ms is null || ms < -100) continue;
+                everSeen = true;
+                lastSeenAny = now;
                 if (ms < soonestMs) { soonest = t; soonestMs = ms.Value; }
-                if (ms <= step.LeadMs && ms < dueMs && t.Samples[^1].R <= t.Radius * 1.4) { due = t; dueMs = ms.Value; }
+                // A track can be discovered late with an unknown ball size, then gain a radius from
+                // another ball. In that case the ring may already be far inside the ball. Do not
+                // send a stale click: the logs showed these at -300 to -490 ms, often followed by
+                // the same target being detected and clicked again after the recent-click guard expired.
+                double ringNow = t.Samples[^1].R;
+                if (ms <= step.LeadMs && ms < dueMs &&
+                    ringNow <= t.Radius * 1.4 && ringNow >= t.Radius * 0.9)
+                {
+                    due = t;
+                    dueMs = ms.Value;
+                }
             }
-            if (soonest != null && soonestMs <= Math.Max(step.LeadMs, 0) + 150 && !soonest.CursorThere)
+            if (soonest != null && soonestMs <= Math.Max(step.LeadMs, 0) + 150 && cursorTarget != soonest)
             {
                 NativeMethods.MoveCursorForGame((int)soonest.X, (int)soonest.Y);
-                soonest.CursorThere = true;
+                cursorTarget = soonest;
             }
 
             if (due != null)
             {
-                if (!due.CursorThere) NativeMethods.MoveCursorForGame((int)due.X, (int)due.Y);
+                if (due != cursorTarget) NativeMethods.MoveCursorForGame((int)due.X, (int)due.Y);
                 var release = InputSimulator.HoldMouse(step.Button, "Current", (int)due.X, (int)due.Y, false, 0);
                 try { Sleep(25, token); } finally { release(); }
                 clicks++;
                 if (step.BallRadiusPx <= 0 && due.Radius > 0) clickedRadii.Add(due.Radius);
-                if (MeasuredSpeed(due) is { } measured) speeds.Add(measured);
-                if (checkBudget > 0) { checkBudget--; afterClick.Add((due.X, due.Y, due.Radius, due.MaxRing, Environment.TickCount64)); }
+                if (due.Samples[^1].T - due.Samples[0].T >= 80 && due.Motion.MeasuredSpeed() is { } measured)
+                    speeds.Add(measured);
+                // Keep learning bounded even in runs with thousands of balls.
+                if (speeds.Count > 12) speeds.RemoveAt(0);
+                if (clickedRadii.Count > 12) clickedRadii.RemoveAt(0);
+                learnedRadius = Consensus(clickedRadii, 0.06);
+                learnedSpeed = Consensus(speeds, 0.15) ?? learnedSpeed;
+                RingMemory.Learned(learnedRadius, learnedSpeed);
+                afterClick.Add((due.X, due.Y, due.Radius, due.MaxRing, Environment.TickCount64));
                 Log($"CLICK #{clicks} at ({due.X:F0},{due.Y:F0}) ball r={due.Radius:F1} ring={due.Samples[^1].R:F1} thickness={due.Thickness:F1} due in {dueMs:F0}ms (lead {step.LeadMs}ms)");
                 tracks.Remove(due);
-                recent.Add((due.X, due.Y, Environment.TickCount64 + 700));
+                cursorTarget = null;
+                recent.Add((due.X, due.Y, due.Radius, Environment.TickCount64 + 700));
                 report($"Ring game · clicked {clicks}");
                 if (step.HitCount > 0 && clicks >= step.HitCount) return true;
                 continue;
@@ -859,15 +936,19 @@ public sealed class RoutineRunner : IDisposable
 
             now = Environment.TickCount64;
             foreach (var gone in tracks.Where(t => now - t.LastSeen > 600).ToList())
-                Log($"dropped ring at ({gone.X:F0},{gone.Y:F0}) ball r={gone.Radius:F1} without a click: {gone.Samples.Count} ring readings, last ring {(gone.Samples.Count > 0 ? gone.Samples[^1].R.ToString("F1") : "none")}, age {now - gone.Born}ms");
+            {
+                double change = gone.Samples.Count > 1 ? gone.Samples[0].R - gone.Samples[^1].R : 0;
+                long span = gone.Samples.Count > 1 ? gone.Samples[^1].T - gone.Samples[0].T : 0;
+                Log($"dropped ring at ({gone.X:F0},{gone.Y:F0}) ball r={gone.Radius:F1} without a click: first seen at ring {gone.FirstRing:F1}, {gone.Samples.Count} ring readings, last ring {(gone.Samples.Count > 0 ? gone.Samples[^1].R.ToString("F1") : "none")}, change {change:F1}px over {span}ms, age {now - gone.Born}ms");
+            }
             tracks.RemoveAll(t => now - t.LastSeen > 600);   // ball (and ring) gone: expired or already handled by the game
-            if (tracks.Count > 0) { everSeen = true; lastSeenAny = now; }
-            else if (everSeen && now - lastSeenAny > TargetGoneMs) return true;
+            // A static decoration left on screen must not keep a finished run alive.
+            if (everSeen && now - lastSeenAny > TargetGoneMs) return true;
 
             if (now - lastReport >= 250)
             {
                 lastReport = now;
-                report($"Ring game · {clicks} clicks · {tracks.Count} ball(s) in view{(urgent ? " · closing" : "")}");
+                report($"Ring game · {clicks} clicks · {tracks.Count} ball(s) in view");
             }
 
             Sleep(2, token);
@@ -941,7 +1022,7 @@ public sealed class RoutineRunner : IDisposable
         return false;
     }
 
-    private bool RunMacro(RoutineStep step, Func<string, MacroSequence?> loader, CancellationToken token, out string? error)
+    private bool RunMacro(RoutineStep step, Func<string, MacroSequence?> loader, CancellationToken token, Action<string> report, out string? error)
     {
         error = null;
         var macro = loader(step.MacroPath);
@@ -952,7 +1033,14 @@ public sealed class RoutineRunner : IDisposable
         }
 
         using var done = new ManualResetEventSlim(false);
-        void OnFinished(bool ok, string? reason) => done.Set();
+        bool playbackSucceeded = false;
+        string? playbackError = null;
+        void OnFinished(bool ok, string? reason)
+        {
+            playbackSucceeded = ok;
+            playbackError = reason;
+            done.Set();
+        }
 
         _player.PlaybackFinished += OnFinished;
         try
@@ -966,7 +1054,15 @@ public sealed class RoutineRunner : IDisposable
                     return false;
                 }
             }
-            return !token.IsCancellationRequested;
+            if (token.IsCancellationRequested) return false;
+            if (!playbackSucceeded)
+            {
+                string message = $"Macro playback failed: {playbackError ?? "playback stopped"} · continuing";
+                BarLog.Note(message);
+                report(message);
+                return true;
+            }
+            return true;
         }
         finally
         {

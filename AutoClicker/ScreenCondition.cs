@@ -81,8 +81,14 @@ public sealed class ScreenCondition
     {
         var clone = (ScreenCondition)MemberwiseClone();
         clone.ExtraColorsArgb = new List<int>(ExtraColorsArgb);
+        clone._lastGoodLevel = -1;
+        clone._lastGoodAt = 0;
         return clone;
     }
+
+    // The most recent reading that wasn't covered by an overlay, kept to ride out short flashes
+    private double _lastGoodLevel = -1;
+    private long _lastGoodAt;
 
     /// <summary>Returns the bar level 0-100, or -1 when not configured or the capture failed.</summary>
     public double Measure(int tolerance)
@@ -93,23 +99,88 @@ public sealed class ScreenCondition
             using var bmp = new Bitmap(RegionWidth, RegionHeight, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp))
                 g.CopyFromScreen(RegionX, RegionY, 0, 0, bmp.Size, CopyPixelOperation.SourceCopy);
-            return Analyze(bmp, AllColors, tolerance);
+            return MeasureFrame(bmp, tolerance);
         }
         catch
         {
+            BarLog.Record(this, -1, null, tolerance, false, 0);
             return -1;
         }
     }
 
+    /// <summary>
+    /// Reads the bar level from an already captured frame of the bar's region. When a sudden overlay (a hit flash, a
+    /// tint) covers most of the region with colours that are neither the bar nor its empty track, the reading is
+    /// meaningless, so the last good reading is kept for up to two seconds instead of dropping to 0%.
+    /// </summary>
+    public double MeasureFrame(Bitmap frame, int tolerance)
+    {
+        double level = Analyze(frame, AllColors, tolerance, out double unknown);
+        long now = Environment.TickCount64;
+
+        bool held = false;
+        if (_lastGoodLevel >= 0 && unknown >= 0.5 && level < _lastGoodLevel * 0.5 && now - _lastGoodAt < 2000)
+        {
+            level = _lastGoodLevel;
+            held = true;
+        }
+        else if (unknown < 0.5)
+        {
+            _lastGoodLevel = level;
+            _lastGoodAt = now;
+        }
+
+        BarLog.Record(this, level, frame, tolerance, held, unknown);
+        return level;
+    }
+
     public bool IsMet(int tolerance) => Measure(tolerance) >= MinPercent;
 
-    private static double Analyze(Bitmap bmp, IReadOnlyList<Color> targets, int tolerance)
+    private readonly record struct Hsv(double H, double S, double V);
+
+    private static Hsv ToHsv(byte r, byte g, byte b)
+    {
+        double rf = r / 255.0, gf = g / 255.0, bf = b / 255.0;
+        double max = Math.Max(rf, Math.Max(gf, bf)), min = Math.Min(rf, Math.Min(gf, bf)), d = max - min;
+        double hue = 0;
+        if (d > 1e-9)
+        {
+            if (max == rf) hue = 60 * (((gf - bf) / d) % 6);
+            else if (max == gf) hue = 60 * ((bf - rf) / d + 2);
+            else hue = 60 * ((rf - gf) / d + 4);
+            if (hue < 0) hue += 360;
+        }
+        return new Hsv(hue, max <= 0 ? 0 : d / max, max);
+    }
+
+    private static double HueDistance(double a, double b)
+    {
+        double d = Math.Abs(a - b);
+        return Math.Min(d, 360 - d);
+    }
+
+    /// <summary>
+    /// Counts the filled share of the bar. A pixel is "bar" when it is close to a picked colour, or - for coloured
+    /// picks - when it has the same hue and enough colour and brightness. Bars shimmer, pulse and glow (a brighter or
+    /// darker shade of the same colour, even a slightly different hue), which exact colour closeness can't follow.
+    /// <paramref name="unknown"/> is the share of pixels that are neither bar-like nor dark (an overlay on the bar).
+    /// </summary>
+    private static double Analyze(Bitmap bmp, IReadOnlyList<Color> targets, int tolerance, out double unknown)
     {
         int w = bmp.Width, h = bmp.Height;
+
+        // Picked colours with real colour in them are matched by hue; greys and whites only by closeness
+        var chromatic = targets.Select(c => ToHsv(c.R, c.G, c.B)).Where(t => t.S >= 0.3 && t.V >= 0.2).ToArray();
+        // Tolerance also sets how far the hue may stray: a low value keeps close to the picked colour (so a different
+        // shade family, e.g. cyan next to blue, isn't accepted), a high value is generous
+        double hueTol = Math.Clamp(4 + tolerance * 0.4, 6, 45);
+        const double relatedHue = 22;   // "same colour family", used only to tell an overlay from a duller shade of the bar
+
         var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
             var columnMatches = new int[w];
+            int unknownCount = 0;
             var row = new byte[Math.Abs(data.Stride)];
             for (int y = 0; y < h; y++)
             {
@@ -118,16 +189,35 @@ public sealed class ScreenCondition
                 {
                     int i = x * 4; // BGRA
                     byte pr = row[i + 2], pg = row[i + 1], pb = row[i];
-                    for (int t = 0; t < targets.Count; t++)
+
+                    bool match = false;
+                    for (int t = 0; t < targets.Count && !match; t++)
+                        match = ColorMatches(pr, pg, pb, targets[t], tolerance);
+
+                    Hsv p = default;
+                    if (chromatic.Length > 0)
                     {
-                        if (ColorMatches(pr, pg, pb, targets[t], tolerance))
+                        p = ToHsv(pr, pg, pb);
+                        if (!match)
                         {
-                            columnMatches[x]++;
-                            break;
+                            foreach (var t in chromatic)
+                            {
+                                if (p.S >= Math.Max(0.3, t.S * 0.55) && p.V >= t.V * 0.7 && HueDistance(p.H, t.H) <= hueTol) { match = true; break; }
+                            }
                         }
                     }
+
+                    if (match) { columnMatches[x]++; continue; }
+
+                    // Not the bar: is it its dark empty track, or a darker/duller shade of the bar colour? Anything else is an overlay
+                    bool related = chromatic.Length == 0
+                        ? pr + pg + pb < 150
+                        : p.V < 0.25 || chromatic.Any(t => p.S >= 0.25 && HueDistance(p.H, t.H) <= relatedHue);
+                    if (!related) unknownCount++;
                 }
             }
+
+            unknown = unknownCount / (double)(w * h);
 
             // A column counts as filled when at least 40% of its pixels match, so borders and text overlays don't matter
             int filled = columnMatches.Count(c => c * 100 >= h * 40);

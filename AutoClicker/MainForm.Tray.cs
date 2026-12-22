@@ -41,19 +41,23 @@ public partial class MainForm
     {
         Show();
         WindowState = FormWindowState.Normal;
+        RestoreWindowLocation(Location);
         BringToFront();
         Activate();
     }
 
+    private bool _exitRequested;
+
     private void ForceExit()
     {
-        _closeToTrayCheck.Checked = false;
+        _exitRequested = true;
         Close();
     }
 
     private void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (e.CloseReason == CloseReason.UserClosing && _closeToTrayCheck.Checked)
+        SaveSettings();
+        if (!_exitRequested && e.CloseReason == CloseReason.UserClosing && _closeToTrayCheck.Checked)
         {
             e.Cancel = true;
             Hide();
@@ -63,7 +67,6 @@ public partial class MainForm
 
         StopAll();
         UnregisterHotkeys();
-        SaveSettings();
         _highResTimer.Dispose();
         _inputRecorder.Dispose();
         _macroPlayer.Dispose();

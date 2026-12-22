@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.Text.Json.Serialization;
 
 namespace AutoClicker;
@@ -33,6 +34,7 @@ public sealed class AppSettings
     public int JitterPixels { get; set; } = 5;
 
     public bool AlwaysOnTop { get; set; }
+    public Point? WindowLocation { get; set; }
     public bool PauseOnMouseMove { get; set; }
     public bool CloseToTray { get; set; } = true;
 

@@ -142,6 +142,8 @@ public partial class MainForm : Form
             UpdateMacroButtonLabels();
             UpdateMacroInfo();
         };
+        // WinForms raises ResizeEnd when a title-bar drag finishes, too.
+        ResizeEnd += (_, _) => SaveSettings();
         FormClosing += OnFormClosing;
     }
 

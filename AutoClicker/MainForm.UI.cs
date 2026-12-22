@@ -400,7 +400,7 @@ public partial class MainForm
         Controls.Add(_statusLabel);
         _statusLabel.TextChanged += (_, _) => _settingsTip.SetToolTip(_statusLabel, _statusLabel.Text);
 
-        LayoutPages();
+        LayoutPages(Screen.FromControl(this).WorkingArea);
         SwitchTab(AppMode.AutoClicker);
     }
 
@@ -454,10 +454,10 @@ public partial class MainForm
     };
 
     // All tabs share one viewport. Keep the status and toggle fixed even on short screens.
-    private void LayoutPages()
+    private void LayoutPages(Rectangle workingArea)
     {
         int footerHeight = _statusLabel.Height + _toggleButton.Height + 26;
-        int available = Screen.FromControl(this).WorkingArea.Height - (Height - ClientSize.Height) - 12;
+        int available = workingArea.Height - (Height - ClientSize.Height) - 12;
         int height = Math.Clamp(available - PageTop - footerHeight, 100, PageHeight);
         int width = WindowWidth + (height < PageHeight ? SystemInformation.VerticalScrollBarWidth : 0);
         foreach (var page in new[] { _clickerContainerPanel, _macroContainerPanel, _routineContainerPanel, _settingsPanel })
